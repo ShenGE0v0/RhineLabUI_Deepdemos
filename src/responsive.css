@@ -83,12 +83,6 @@
   letter-spacing: inherit;
   color: inherit;
 }
-#stage[data-touch="true"] .mobile-dock-sep {
-  width: 1px;
-  height: 11px;
-  background: rgba(130, 121, 106, 0.42);
-  flex: none;
-}
 
 #stage[data-touch="true"] > .mobile-detail-back {
   position: absolute;
@@ -615,7 +609,7 @@
 [data-layout="tablet"][data-orientation="portrait"][data-touch="true"] .mobile-sheet-section p { font-size: 14.5px; }
 
 /* -------------------------------------------------------------------------- */
-/* Full-bleed warm-paper index & saved modal for phone & tablet               */
+/* Full-bleed warm-paper index modal for phone & tablet                       */
 /* -------------------------------------------------------------------------- */
 :is([data-layout="phone"], [data-layout="tablet"]) .modal-backdrop {
   top: var(--modal-top, 0px);

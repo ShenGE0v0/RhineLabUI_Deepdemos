@@ -323,11 +323,6 @@ button {
   color: #9b907e;
   margin-top: 7px;
 }
-.result-name > i {
-  color: #ad9170;
-  font-size: 13px;
-  font-style: normal;
-}
 .result-row > span:nth-child(2) {
   font-size: 12px;
   color: #7d7565;

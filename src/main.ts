@@ -22,7 +22,6 @@ import {
   archiveColumns,
   columnFiles,
   fileLocation,
-  getArchiveBookmarkScope,
   getActiveModelSortId,
   getArchiveDataVersion,
   getArchiveDatasetSnapshot,
@@ -68,7 +67,7 @@ import {
   type StoredMotion,
 } from "./motion-preferences";
 import { StartupGate, showStartupError } from "./startup";
-import { enableGamepad, isGamepadEvent } from "./gamepad";
+import { enableGamepad } from "./gamepad";
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
   document.querySelector<T>(selector)!;
@@ -81,8 +80,6 @@ $("#stage").innerHTML = `
   <aside id="model-votes-panel" class="model-votes" aria-label="模型票数排行" data-phase="hidden"></aside>
   <nav id="mobile-dock" class="mobile-dock" aria-label="档案导航" data-visibility="hidden" inert>
     <button type="button" data-action="open-search">检索</button>
-    <span class="mobile-dock-sep" aria-hidden="true"></span>
-    <button type="button" data-action="open-saved">收藏</button>
   </nav>
   <button id="mobile-detail-back" class="mobile-detail-back" type="button" data-action="back-to-archive" data-visibility="hidden" inert>← 返回</button>
   <div id="clean-title-live" class="clean-title-live" aria-live="polite" aria-atomic="true"></div>
@@ -148,7 +145,7 @@ let mode: Mode = "archive",
   ready = false;
 let selectedId = records[selected].id;
 let selectedIdIsStable = hasStableArchiveId(selectedId);
-let modal: "search" | "saved" | null = null,
+let modal: "search" | null = null,
   searchQuery = "",
   filter = categories[0] ?? "全部作品";
 const reviewParams = new URLSearchParams(location.search);
@@ -290,29 +287,6 @@ function writeLocal(key: string, value: unknown) {
     return false;
   }
 }
-const saved = new Set<string>();
-const bookmarkStores = new Map<string, Set<string>>();
-let bookmarkScope = getArchiveBookmarkScope();
-let bookmarkStore: { key: string; ids: Set<string> } | null = null;
-function loadDatasetBookmarks() {
-  bookmarkScope = getArchiveBookmarkScope();
-  const key = bookmarkScope === "builtin" ? "rhine-saved" :
-    bookmarkScope === null ? null : `rhine-saved:${bookmarkScope}`;
-  saved.clear();
-  bookmarkStore = null;
-  if (key === null) return;
-  let ids = bookmarkStores.get(key);
-  if (!ids) {
-    const stored = readLocal<unknown>(key, []);
-    ids = new Set(Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : []);
-    bookmarkStores.set(key, ids);
-  }
-  bookmarkStore = { key, ids };
-  for (const { id } of records) {
-    if (hasStableArchiveId(id) && ids.has(id)) saved.add(id);
-  }
-}
-loadDatasetBookmarks();
 const storedPrefs = readLocal<
   Partial<{
     reduced: boolean;
@@ -573,8 +547,8 @@ function usingMobileDetailSheet(open = scene?.isDetailCardOpen ?? false): boolea
 }
 
 function setMobileSurfaceInert(node: HTMLElement, inert: boolean) {
-  const savedState = modalSiblings.find((sibling) => sibling.node === node);
-  if (savedState) savedState.inert = inert;
+  const stored = modalSiblings.find((sibling) => sibling.node === node);
+  if (stored) stored.inert = inert;
   else node.inert = inert;
 }
 
@@ -1093,7 +1067,7 @@ function notify(message: string) {
   toast.show(message, motionActive("surfaceTransitions"));
 }
 
-function openModal(kind: NonNullable<typeof modal>) {
+function openModal() {
   if (!ready || modalClosing) return;
   if (!modal) {
     previousFocus = document.activeElement as HTMLElement;
@@ -1106,7 +1080,7 @@ function openModal(kind: NonNullable<typeof modal>) {
     modalSiblings.forEach(({ node }) => (node.inert = true));
   }
   modalClosing = false;
-  modal = kind;
+  modal = "search";
   modelVotesPanel.setPaused(true);
   searchQuery = "";
   filter = categories[0] ?? "全部作品";
@@ -1139,7 +1113,7 @@ function renderModal() {
   if (!modal || modalClosing) return;
   modalTransition?.dispose();
   $("#modal-root").innerHTML =
-    `<div class="modal-backdrop"><section class="terminal-modal" role="dialog" aria-modal="true" aria-label="${modal === "saved" ? "收藏档案" : "档案检索"}"><div class="modal-top"><span>DEEPDEMOS / ARCHIVE DIRECTORY</span><button data-action="close-modal" aria-label="关闭窗口">CLOSE <span>×</span></button></div><h2>${modal === "saved" ? "SAVED ARCHIVES" : "ARCHIVE INDEX"}<small>${modal === "saved" ? "收藏作品" : "作品检索"}</small></h2><div class="search-field"><span>⌕</span><input id="archive-search" type="search" autocomplete="off" placeholder="输入作品编号、名称或模型" aria-label="检索档案"/><span class="key">ESC</span></div><div class="category-filters">${categories.map((c, i) => `<button data-filter="${escapeHtml(c)}" class="${i === 0 ? "active" : ""}">${escapeHtml(c)}</button>`).join("")}</div><div class="result-header"><span>FILE / 作品</span><span>PLATFORM / 平台</span><span>ACCESS</span></div><div id="search-results" class="search-results"></div><div class="modal-bottom"><span id="result-count"></span><span>DEMO ARCHIVE <i>●</i> CONNECTED</span></div></section></div>`;
+    `<div class="modal-backdrop"><section class="terminal-modal" role="dialog" aria-modal="true" aria-label="档案检索"><div class="modal-top"><span>DEEPDEMOS / ARCHIVE DIRECTORY</span><button data-action="close-modal" aria-label="关闭窗口">CLOSE <span>×</span></button></div><h2>ARCHIVE INDEX<small>作品检索</small></h2><div class="search-field"><span>⌕</span><input id="archive-search" type="search" autocomplete="off" placeholder="输入作品编号、名称或模型" aria-label="检索档案"/><span class="key">ESC</span></div><div class="category-filters">${categories.map((c, i) => `<button data-filter="${escapeHtml(c)}" class="${i === 0 ? "active" : ""}">${escapeHtml(c)}</button>`).join("")}</div><div class="result-header"><span>FILE / 作品</span><span>PLATFORM / 平台</span><span>ACCESS</span></div><div id="search-results" class="search-results"></div><div class="modal-bottom"><span id="result-count"></span><span>DEMO ARCHIVE <i>●</i> CONNECTED</span></div></section></div>`;
   const backdrop = $(".modal-backdrop");
   backdrop.hidden = true;
   modalTransition = new MistModalTransition(backdrop, $(".terminal-modal"));
@@ -1156,13 +1130,12 @@ function renderModal() {
     });
 }
 function renderResults() {
-  if (modalClosing || (modal !== "search" && modal !== "saved")) return;
+  if (modalClosing || modal !== "search") return;
   const allLabel = categories[0] ?? "全部作品";
   const results = records
     .map((r, i) => ({ r, i }))
     .filter(
       ({ r }) =>
-        (modal !== "saved" || saved.has(r.id)) &&
         (filter === allLabel || r.category === filter) &&
         `${r.id} ${r.title} ${r.en} ${r.department} ${r.lead}`
           .toLowerCase()
@@ -1172,10 +1145,10 @@ function renderResults() {
     ? results
         .map(
           ({ r, i }) =>
-            `<button class="result-row" data-result="${i}"><span class="result-name"><b>${escapeHtml(r.id)}</b><span>${escapeHtml(r.title)}<small>${escapeHtml(r.en)}</small></span>${saved.has(r.id) ? "<i>＋</i>" : ""}</span><span>${escapeHtml(r.department)}</span><span>${r.clearance === "RESTRICTED" ? "CATALOG ONLY" : "AUTHORIZED"} <i>↗</i></span></button>`,
+            `<button class="result-row" data-result="${i}"><span class="result-name"><b>${escapeHtml(r.id)}</b><span>${escapeHtml(r.title)}<small>${escapeHtml(r.en)}</small></span></span><span>${escapeHtml(r.department)}</span><span>${r.clearance === "RESTRICTED" ? "CATALOG ONLY" : "AUTHORIZED"} <i>↗</i></span></button>`,
         )
         .join("")
-    : `<div class="empty-results"><span>∅</span><strong>${modal === "saved" && !searchQuery ? "尚无收藏作品" : "没有匹配的作品"}</strong><p>${modal === "saved" && !searchQuery ? "当前暂无已保存的收藏记录。" : "尝试其他名称、作品编号，或切换分类。"}</p><button data-action="reset-search">${modal === "saved" ? "查看全部作品 →" : "重置检索 →"}</button></div>`;
+    : `<div class="empty-results"><span>∅</span><strong>没有匹配的作品</strong><p>尝试其他名称、作品编号，或切换分类。</p><button data-action="reset-search">重置检索 →</button></div>`;
   $("#result-count").textContent =
     `${String(results.length).padStart(2, "0")} RECORDS FOUND`;
 }
@@ -1217,15 +1190,13 @@ document.addEventListener("click", (e) => {
   }
   const action = el.dataset.action;
   if (action === "close-modal") closeModal();
-  if (action === "open-search") openModal("search");
-  if (action === "open-saved") openModal("saved");
+  if (action === "open-search") openModal();
   if (action === "back-to-archive") setMode("archive");
   if (action === "toggle-detail-sheet") {
     if (scene) scene.setDetailCardOpen(!scene.isDetailCardOpen);
   }
   if (action === "copy-detail-prompt") void scene?.copyDetailPrompt();
   if (action === "reset-search") {
-    modal = "search";
     searchQuery = "";
     filter = categories[0] ?? "全部作品";
     renderModal();
@@ -1275,11 +1246,7 @@ document.addEventListener("keydown", (e) => {
   if (typing || modal || !ready) return;
   if (e.key === "/") {
     e.preventDefault();
-    openModal("search");
-  }
-  if (e.key === "Home" && isGamepadEvent(e) && mode === "archive" && !modal) {
-    e.preventDefault();
-    openModal("saved");
+    openModal();
   }
   if (
     detailAccess.contains(document.activeElement) ||
@@ -1499,7 +1466,7 @@ function syncDatasetLayout(nextIndex: number) {
   rebuildColumnMemory();
   scene?.reloadData(selected);
   updateSelection(undefined, false);
-  if (modal === "search" || modal === "saved") renderModal();
+  if (modal === "search") renderModal();
   if (started) prewarmDatasetProviders();
 }
 
@@ -1510,11 +1477,9 @@ function syncArchiveData(event: ArchiveDataChangeEvent) {
     syncedDatasetVersion = event.datasetVersion;
     bootstrapRequest?.abort();
     datasetRequest?.abort();
-    const sameScope = bookmarkScope !== null && bookmarkScope === getArchiveBookmarkScope();
-    const preservedIndex = sameScope && selectedIdIsStable && hasStableArchiveId(selectedId)
+    const preservedIndex = selectedIdIsStable && hasStableArchiveId(selectedId)
       ? records.findIndex((record) => record.id === selectedId)
       : -1;
-    loadDatasetBookmarks();
     cardPhotoOverrides.clear();
     syncDatasetLayout(Math.max(0, preservedIndex));
     modelVotesPanel.setActiveModel(getActiveModelSortId());
@@ -1525,7 +1490,7 @@ function syncArchiveData(event: ArchiveDataChangeEvent) {
     rebuildColumnMemory();
     scene?.reloadData(0, { animate: motionActive("selectionTransition") });
     updateSelection(undefined, true);
-    if (modal === "search" || modal === "saved") renderModal();
+    if (modal === "search") renderModal();
     modelVotesPanel.setActiveModel(getActiveModelSortId());
   } else if (event.kind === "cover-resolver") {
     cardPhotoOverrides.clear();
@@ -1535,21 +1500,12 @@ function syncArchiveData(event: ArchiveDataChangeEvent) {
       syncCleanCover(false);
     }
   } else if (event.kind === "update") {
-    const { previousRecord, previousStableId, updatedIndex, layoutChanged, statsChanged } = event;
+    const { previousRecord, updatedIndex, layoutChanged, statsChanged } = event;
     const updated = records[updatedIndex];
     const coverChanged =
       resolveRecordCover(previousRecord, updatedIndex) !==
       resolveRecordCover(updated, updatedIndex);
     if (coverChanged) cardPhotoOverrides.delete(updatedIndex);
-    if (previousRecord.id !== updated.id && saved.delete(previousRecord.id)) {
-      saved.add(updated.id);
-      if (bookmarkStore) {
-        const removed = previousStableId && bookmarkStore.ids.delete(previousRecord.id);
-        const persist = hasStableArchiveId(updated.id);
-        if (persist) bookmarkStore.ids.add(updated.id);
-        if (removed || persist) writeLocal(bookmarkStore.key, [...bookmarkStore.ids]);
-      }
-    }
     if (layoutChanged || missedUpdate) {
       syncDatasetLayout(selected);
     } else {
@@ -1760,7 +1716,6 @@ const rhine = {
       startup: started ? "started" : (entry?.phase ?? "loading"),
       motion: { reduced: motionIsReduced(), preset: prefs.motionPreset },
       selected: records[selected]?.id ?? "",
-      saved: [...saved],
       modelVotes: modelVotesPanel.stats(),
     }),
 };

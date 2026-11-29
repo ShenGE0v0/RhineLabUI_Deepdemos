@@ -41,7 +41,7 @@
 ## 编码与验证红线
 
 ### 数据与安全
-- **档案数据约束**：[archives.json](../content/archives.json) 必须严格保持 **5 个分类、每类 8 份（`X-001`～`X-040`）** 的固定结构与编号顺序，禁止通过交换或重编号改变已有档案槽位（避免破坏用户收藏映射）。所有字段按纯文本渲染，禁止 Markdown 或 HTML 注入。修改数据后必须运行 `npm run export:archives` 与 `npm run check:content`。详细字段见 [档案数据维护](../content/README.md)。
+- **档案数据约束**：[archives.json](../content/archives.json) 必须严格保持 **5 个分类、每类 8 份（`X-001`～`X-040`）** 的固定结构与编号顺序，禁止通过交换或重编号改变已有档案槽位（避免破坏阵列槽位与 TXT 下载编号映射）。所有字段按纯文本渲染，禁止 Markdown 或 HTML 注入。修改数据后必须运行 `npm run export:archives` 与 `npm run check:content`。详细字段见 [档案数据维护](../content/README.md)。
 - **防御性存储与解析**：读写 `localStorage` 必须使用项目现有的容错封装（禁止裸调 `getItem`/`setItem` 或裸 `JSON.parse` 崩溃）；存储配额超限或隐私模式写入失败时应降级为内存态并提示用户。
 - **着色器与贴图兼容**：
   - Windows Chrome ANGLE（D3D11）下，GLSL 中对变量做分数次幂 `pow(x, y)` 时必须先做 `x > 0.0001`（或 `max(x, 0.0001)`）防护，避免 NaN 黑块。

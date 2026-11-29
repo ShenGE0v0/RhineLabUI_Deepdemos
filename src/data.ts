@@ -59,6 +59,7 @@ export interface ArchiveDatasetInput {
   columns?: string[];
   categories?: string[];
   coverResolver?: ArchiveCoverResolver | null;
+  /** Reserved for a future bookmark UI: namespaces persisted record IDs. */
   bookmarkScope?: string;
   modelVotes?: ModelVotePayload;
 }
@@ -85,6 +86,7 @@ export type ArchiveDataChangeEvent = { version: number; datasetVersion: number }
       kind: "update";
       updatedIndex: number;
       previousRecord: ArchiveRecord;
+      /** Reserved for bookmark migration when a record is renumbered. */
       previousStableId: boolean;
       layoutChanged: boolean;
       statsChanged: boolean;
@@ -312,6 +314,7 @@ let baseColumnsOrder: string[] = [];
 let activeModelSortId: string | null = null;
 let globalCoverResolver: ArchiveCoverResolver | null = null;
 let datasetCoverResolver: ArchiveCoverResolver | null | undefined;
+/** Reserved bookmark namespace: `"builtin"`, `"external:<scope>"` or `null`. */
 let bookmarkScope: string | null = null;
 let stableRecordIds = new Set<string>();
 const listeners = new Set<ArchiveDataListener>();

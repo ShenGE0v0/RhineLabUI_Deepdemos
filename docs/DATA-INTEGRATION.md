@@ -12,7 +12,6 @@
 ```html
 <script>
   window.__DEEPDEMOS_DATA__ = {
-    bookmarkScope: "example-works",
     columns: ["空间场景", "物理模拟", "游戏原型"],
     records: [
       {
@@ -38,23 +37,22 @@
 | 方法 | 说明 |
 | --- | --- |
 | `rhine.setData(input)` | 用 `ArchiveRecordInput[]` 或 `{ records, columns?, categories?, coverResolver?, bookmarkScope?, modelVotes? }` 全量替换数据集，并重绘三维阵列（可选同步更新榜单）。 |
-| `rhine.loadData(url, options?)` | 拉取 JSON 并替换数据集。选项包括 `headers`、`credentials`、`timeoutMs`、`transform(raw)`、`coverResolver` 和 `bookmarkScope`。新请求或直接替换会取消上一条请求，被取消的请求以 `AbortError` 结束。 |
+| `rhine.loadData(url, options?)` | 拉取 JSON 并替换数据集。选项包括 `headers`、`credentials`、`timeoutMs`、`transform(raw)`、`coverResolver` 和预留的 `bookmarkScope`。新请求或直接替换会取消上一条请求，被取消的请求以 `AbortError` 结束。 |
 | `rhine.updateRecord(idOrIndex, patch)` | 按档案 `id` 或数组下标增量更新单条记录（如实时更新 `title`、`stats`、`cover`）；若 `category` 变更则自动重建列索引，否则仅精准刷新对应卡面纹理与标题。 |
 | `rhine.setCoverResolver(fn \| null)` | 注册全局封面路径改写钩子 `(cover, record, index) => string \| null`，用于统一拼接 CDN 域名、签名或同源代理路径。 |
 | `rhine.getData()` | 返回当前生效数据集的只读快照 `{ version, records, columns, categories }`。 |
 
 数据更新后，页面向 `window` 派发 `rhine:data-change`，`event.detail` 为最新快照。
 
-内置档案沿用原有收藏。外部数据默认仅在当前数据集内保留收藏，全量替换后清空。宿主可为同一数据源指定稳定的 `bookmarkScope`，其中明确提供且唯一的 `id` 才能持久化收藏。自动编号和重复编号记录的收藏仅跟随当前数据集。远端 JSON 无权自行选择收藏范围，由宿主通过 `loadData` 的选项或 `transform` 指定。增量更新修改 ID 时，收藏随同一条记录迁移。
+收藏界面已移除（`#mobile-dock` 只保留「检索」，不再有收藏弹窗、热键与 `rhine-saved` 本地存储）。数据层仍**预留**收藏接口：`normalizeArchiveDataset()` / `setArchiveDataset()` 继续接收 `bookmarkScope`，`getArchiveBookmarkScope()` 返回 `"builtin"`、`"external:<scope>"` 或 `null`，`hasStableArchiveId()` 标识明确声明且唯一的 `id`，`ArchiveDataChangeEvent` 的 `update` 分支保留 `previousStableId`。当前这些值只被读取和保留，不写入任何本地存储；将来接回收藏时可直接复用，无需改动数据集格式。
 
 ### 方式四：模块化源码集成（`src/data.ts` + `src/data-source.ts`）
 使用与网页入口同一模块实例时，业务代码可直接调用以下接口。数据写入后网页同步更新选中项、阵列、标题和检索结果。
 - `setArchiveDataset(input)` / `updateArchiveRecord(idOrIndex, patch)` / `subscribeArchiveData(listener)`
-- `createFetchAdapter(url, { transform, coverResolver, bookmarkScope })` / `createStaticAdapter(dataset)`
+- `createFetchAdapter(url, { transform, coverResolver, bookmarkScope })` / `createStaticAdapter(dataset)`（`bookmarkScope` 为预留字段）
 
 ```ts
 await window.rhine.loadData("/api/works", {
-  bookmarkScope: "works-api",
   transform(raw) {
     if (!raw || typeof raw !== "object" || !("items" in raw) || !Array.isArray(raw.items)) {
       throw new Error("作品响应缺少 items 数组");
@@ -109,7 +107,7 @@ await window.rhine.loadData("/api/works", {
   - `rhine.setModelVotes(listOrNull)`：传入 `ModelVoteInput[]` 或 `{ items: ModelVoteInput[] }` 实时更新榜单；传 `null` 恢复内置演示榜单。
   - `rhine.getModelVotes()`：获取当前规范化榜单只读副本。
   - `rhine.setModelVotesOpen(open)`：手动展开（`true`）或折叠（`false`）面板。
-  - `rhine.sortByModel(idOrNameOrNull)`：按指定模型 `id` 或名称将三维阵列重排为该模型作品优先（同点击榜单行效果），再次传入同 ID 或传 `null` 恢复默认排序，期间保留当前收藏作用域。
+  - `rhine.sortByModel(idOrNameOrNull)`：按指定模型 `id` 或名称将三维阵列重排为该模型作品优先（同点击榜单行效果），再次传入同 ID 或传 `null` 恢复默认排序。
   - 变更事件：每次更新向 `window` 派发 `rhine:model-votes-change`（`event.detail` 为最新数组）。
 
 | `ModelVoteInput` 字段 | 必填 | 默认值 / 说明 |

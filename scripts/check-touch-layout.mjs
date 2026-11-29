@@ -28,7 +28,6 @@ try {
   });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.addInitScript(() => localStorage.setItem("rhine-saved", '["X-001"]'));
   await page.goto(url.href);
   await page.waitForFunction(
     () => window.rhine?.stats().startup === "started" && !document.querySelector("#loading"),
@@ -44,7 +43,6 @@ try {
     }, { width, height });
   };
   const search = page.locator('#mobile-dock button[data-action="open-search"]');
-  const saved = page.locator('#mobile-dock button[data-action="open-saved"]');
   const close = page.getByRole("button", { name: "关闭窗口" });
   const sheet = page.locator("#mobile-detail-sheet");
   const expand = page.locator("#mobile-sheet-expand");
@@ -88,8 +86,8 @@ try {
   await back.tap();
 
   await resize(320, 568);
-  await saved.tap();
-  await page.getByRole("dialog", { name: "收藏档案" }).waitFor();
+  await search.tap();
+  await page.getByRole("dialog", { name: "档案检索" }).waitFor();
   await page.getByRole("button", { name: /X-001/ }).tap();
   await back.waitFor();
   assert.equal(await page.evaluate(() => window.rhine.stats().selected), "X-001");

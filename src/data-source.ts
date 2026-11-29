@@ -25,6 +25,7 @@ export interface FetchAdapterOptions {
   timeoutMs?: number;
   transform?: (raw: unknown) => ArchiveDataPayload;
   coverResolver?: ArchiveCoverResolver | null;
+  /** Reserved for a future bookmark UI: forwarded to the dataset namespace. */
   bookmarkScope?: string;
 }
 
