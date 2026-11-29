@@ -124,7 +124,6 @@ export class ModelVotesPanel {
   private lastPointerX = -1;
   private lastPointerY = -1;
   private pointerInside = false;
-  private focusInside = false;
   private externalPaused = false;
 
   private lastFirstBlock = -1;
@@ -558,10 +557,7 @@ export class ModelVotesPanel {
     const isHidden = next === "hidden" || !this.visibleInArchive;
     this.root.hidden = isHidden;
     this.root.inert = isHidden || this.externalPaused;
-    if (isHidden) {
-      this.pointerInside = false;
-      this.focusInside = false;
-    }
+    if (isHidden) this.pointerInside = false;
     const expanded = next === "expanded";
     this.bar.setAttribute("aria-expanded", String(expanded));
     this.list.setAttribute("aria-hidden", String(!expanded));
@@ -638,7 +634,10 @@ export class ModelVotesPanel {
   }
 
   private isHoldingOpen(): boolean {
-    return this.pointerInside || this.focusInside || this.externalPaused;
+    const focused = document.activeElement;
+    return this.pointerInside || this.externalPaused || Boolean(
+      focused?.matches(":focus-visible") && this.layout.contains(focused),
+    );
   }
 
   private scheduleAutoCollapse(delayMs: number) {
@@ -720,7 +719,9 @@ export class ModelVotesPanel {
   };
 
   private onPointerEnter = (event: PointerEvent) => {
-    if (this.disposed || !this.visibleInArchive) return;
+    if (this.disposed || !this.visibleInArchive || event.pointerType !== "mouse") {
+      return;
+    }
     this.pointerInside = true;
     this.lastPointerX = event.clientX;
     this.lastPointerY = event.clientY;
@@ -732,11 +733,7 @@ export class ModelVotesPanel {
       );
       return;
     }
-    if (
-      event.pointerType === "mouse" &&
-      this.phase === "collapsed" &&
-      !this.hoverOpenTimer
-    ) {
+    if (this.phase === "collapsed" && !this.hoverOpenTimer) {
       this.hoverOpenTimer = window.setTimeout(() => {
         this.hoverOpenTimer = 0;
         if (
@@ -820,6 +817,7 @@ export class ModelVotesPanel {
   };
 
   private onListPointerOver = (event: PointerEvent) => {
+    if (event.pointerType !== "mouse") return;
     const row = (event.target as Element | null)?.closest<HTMLButtonElement>(
       ".model-vote-row",
     );
@@ -838,7 +836,7 @@ export class ModelVotesPanel {
     const row = (event.target as Element | null)?.closest<HTMLButtonElement>(
       ".model-vote-row",
     );
-    if (!row) return;
+    if (!row?.matches(":focus-visible")) return;
     const idx = Number(row.dataset.index);
     if (Number.isInteger(idx)) {
       this.setHoveredIndex(idx);
@@ -865,17 +863,14 @@ export class ModelVotesPanel {
   };
 
   private onFocusIn = () => {
-    if (this.disposed || !this.visibleInArchive) return;
-    this.focusInside = true;
-    if (this.phase === "expanded") {
-      this.pauseCountdown();
-    }
+    if (this.disposed || !this.visibleInArchive || this.phase !== "expanded") return;
+    if (this.isHoldingOpen()) this.pauseCountdown();
+    else this.resumeCountdown();
   };
 
   private onFocusOut = (event: FocusEvent) => {
     const related = event.relatedTarget;
     if (related instanceof Node && this.layout.contains(related)) return;
-    this.focusInside = false;
     if (this.phase === "expanded") {
       this.resumeCountdown(LEAVE_COLLAPSE_MS);
     }
@@ -1079,7 +1074,6 @@ export class ModelVotesPanel {
 
     if (!visible) {
       this.pointerInside = false;
-      this.focusInside = false;
       this.clearCollapseTimer();
       this.setCountdownState("idle");
 
@@ -1137,7 +1131,6 @@ export class ModelVotesPanel {
     this.externalPaused = paused;
     if (paused) {
       this.pointerInside = false;
-      this.focusInside = false;
       this.clearHoverOpenTimer();
     }
     this.root.inert =

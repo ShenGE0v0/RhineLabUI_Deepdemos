@@ -22,8 +22,8 @@ export function archiveFraming(width: number, height: number, span: number, deta
   return {
     span: viewSpan,
     portrait,
-    // Portrait selection is deliberately above its title and navigation.
-    previewY: portrait ? 0.36 : 0.5,
+    // Portrait selection is deliberately above its title and navigation; lowered slightly since the 2D HUD was removed.
+    previewY: portrait ? 0.42 : 0.5,
     detailX: portrait ? 0.5 : compact ? 0.27 : 550 / 1920,
     detailY: portrait ? 0.27 + 34 / height : compact ? 0.49 : 560 / 1080,
   };

@@ -611,7 +611,9 @@ type FixedDetailCameraBasis = {
   y: number;
   z: number;
   aspect: number;
+  height: number;
   drawer: number;
+  portraitSheet: boolean;
 };
 
 const ease = (t: number) => {
@@ -1614,6 +1616,9 @@ export class ArchiveScene {
     "clientX" | "clientY" | "pointerType"
   > | null = null;
   private flushHover = () => {};
+  /** 详情旋转或拖动结束后，用最后的指针位置补算一次悬停。 */
+  private refreshDetailHover = () => {};
+  private detailHoverRefreshPending = false;
   private rotation = 0;
   private targetRotation = 0;
   private light: THREE.SpotLight;
@@ -3331,6 +3336,11 @@ void main() {`,
     return OVERVIEW_VISUAL_LIFT * overviewLift;
   }
 
+  private usePortraitDetailSheet(): boolean {
+    const stage = this.container.closest<HTMLElement>("[data-layout]");
+    return stage?.dataset.layout === "portrait" && stage?.dataset.touch === "true";
+  }
+
   /** Solve a 3/4-front hero close-up pose at constant telephoto FOV. */
   private solveFixedDetailCameraPose(
     basis: FixedDetailCameraBasis,
@@ -3348,7 +3358,7 @@ void main() {`,
       this.model.scale,
     );
     const { min, max } = this.modelBounds;
-    const effectiveMaxX = max.x + 4.35 * basis.drawer;
+    const effectiveMaxX = basis.portraitSheet ? max.x : max.x + 4.35 * basis.drawer;
     const corners = [
       [min.x, min.y, min.z],
       [min.x, min.y, max.z],
@@ -3385,6 +3395,7 @@ void main() {`,
       .applyQuaternion(targetQuaternion)
       .normalize();
     const aspect = Math.max(0.01, basis.aspect);
+    const shortLandscape = aspect >= 1.2 && basis.height < 520;
     const portraitBlend = THREE.MathUtils.smoothstep(aspect, 0.9, 1.45);
     const expandedCenterX = THREE.MathUtils.lerp(
       DETAIL_FRAME_CENTER_X,
@@ -3396,13 +3407,24 @@ void main() {`,
       expandedCenterX,
       portraitBlend,
     );
+    const frameCenterY = basis.portraitSheet
+      ? THREE.MathUtils.lerp(0.45, 0.3, basis.drawer)
+      : DETAIL_FRAME_CENTER_Y;
     const targetX = frameCenterX * 2 - 1;
-    const targetY = 1 - DETAIL_FRAME_CENTER_Y * 2;
-    const targetHeight = DETAIL_FRAME_HEIGHT * 2;
+    const targetY = 1 - frameCenterY * 2;
+    const frameHeight = basis.portraitSheet
+      ? THREE.MathUtils.lerp(DETAIL_FRAME_HEIGHT, 0.44, basis.drawer)
+      : shortLandscape
+        ? 0.84
+        : DETAIL_FRAME_HEIGHT;
+    const edgeSafe =
+      aspect < 1.05 || shortLandscape ? 0.05 : DETAIL_FRAME_EDGE_SAFE;
+    const maxWidth =
+      aspect < 1.05 || shortLandscape ? 0.9 : DETAIL_FRAME_ABSOLUTE_MAX_WIDTH;
+    const targetHeight = frameHeight * 2;
     const edgeSafeFrameWidth =
-      Math.min(frameCenterX, 1 - frameCenterX) * 2 - DETAIL_FRAME_EDGE_SAFE * 2;
-    const targetWidth =
-      Math.min(DETAIL_FRAME_ABSOLUTE_MAX_WIDTH, edgeSafeFrameWidth) * 2;
+      Math.min(frameCenterX, 1 - frameCenterX) * 2 - edgeSafe * 2;
+    const targetWidth = Math.min(maxWidth, edgeSafeFrameWidth) * 2;
     const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(entry.fov) / 2);
     const relative = new THREE.Vector3();
 
@@ -3490,7 +3512,9 @@ void main() {`,
       Math.abs(previous.y - next.y) > 0.04 ||
       Math.abs(previous.z - next.z) > 0.015 ||
       Math.abs(previous.aspect - next.aspect) > 0.0001 ||
-      Math.abs(previous.drawer - next.drawer) > 0.001
+      Math.abs(previous.height - next.height) > 1 ||
+      Math.abs(previous.drawer - next.drawer) > 0.001 ||
+      previous.portraitSheet !== next.portraitSheet
     );
   }
 
@@ -3523,6 +3547,7 @@ void main() {`,
     this.targetDetail = mode === "detail" ? 1 : 0;
     this.redrawDetailSticker();
     this.dragging = false;
+    this.detailHoverRefreshPending = false;
     if (mode !== "detail") {
       this.setDetailCardOpen(false);
       this.detailCardScrollY = 0;
@@ -5135,6 +5160,11 @@ void main() {`,
     let wheelTotal = 0,
       wheelTime = 0;
     const pointers = new Set<number>();
+    // 保留最后一次鼠标悬停或松手位置，旋转落定后用它补算一次。
+    let lastPointer: Pick<
+      PointerEvent,
+      "clientX" | "clientY" | "pointerType"
+    > | null = null;
     const hover = (
       e: Pick<PointerEvent, "clientX" | "clientY" | "pointerType">,
     ) => {
@@ -5157,6 +5187,8 @@ void main() {`,
           this.dragging ||
           Math.abs(this.rotation - this.targetRotation) > 0.004
         ) {
+          // 手势或旋转过渡中的样本会被吞掉，标记一次补算，落定后立刻恢复悬停。
+          this.detailHoverRefreshPending = true;
           this.setDetailHover(null);
           canvas.style.cursor = this.dragging
             ? "grabbing"
@@ -5178,7 +5210,13 @@ void main() {`,
     this.flushHover = () => {
       const sample = this.pendingHover;
       this.pendingHover = null;
-      if (sample) hover(sample);
+      if (!sample) return;
+      if (sample.pointerType === "mouse") lastPointer = sample;
+      hover(sample);
+    };
+    this.refreshDetailHover = () => {
+      if (!lastPointer || this.pendingHover) return;
+      hover(lastPointer);
     };
     const reset = () => {
       this.pendingHover = null;
@@ -5193,15 +5231,20 @@ void main() {`,
       this.setDetailHover(null);
       canvas.style.cursor =
         this.canBrowse() || this.canInspect ? "grab" : "default";
+      this.detailHoverRefreshPending = false;
       if (id !== null && canvas.hasPointerCapture(id))
         canvas.releasePointerCapture(id);
     };
-    this.cancelPointer = () => {
+    const cancel = () => {
       cancelled = true;
+      lastPointer = null;
+      reset();
+    };
+    this.cancelPointer = () => {
       this.stopMomentum();
       pointers.clear();
       wheelTotal = 0;
-      reset();
+      cancel();
     };
     const moveArchive = (e: PointerEvent) => {
       const pending = !this.archiveDrag.active;
@@ -5238,8 +5281,7 @@ void main() {`,
         this.pendingHover = null;
         pointers.add(e.pointerId);
         if (pointers.size > 1) {
-          cancelled = true;
-          reset();
+          cancel();
           return;
         }
         activePointer = e.pointerId;
@@ -5366,6 +5408,14 @@ void main() {`,
           this.handleDetailHotspotClick(hit);
         }
         reset();
+        if (!cancelled && e.pointerType === "mouse" && this.targetDetail > 0) {
+          lastPointer = {
+            clientX: e.clientX,
+            clientY: e.clientY,
+            pointerType: e.pointerType,
+          };
+          this.detailHoverRefreshPending = true;
+        }
       },
       { signal: this.inputEvents.signal },
     );
@@ -5373,10 +5423,7 @@ void main() {`,
       "pointercancel",
       (e) => {
         pointers.delete(e.pointerId);
-        if (e.pointerId === activePointer) {
-          cancelled = true;
-          reset();
-        }
+        if (e.pointerId === activePointer) cancel();
       },
       { signal: this.inputEvents.signal },
     );
@@ -5384,10 +5431,7 @@ void main() {`,
       "lostpointercapture",
       (e) => {
         pointers.delete(e.pointerId);
-        if (e.pointerId === activePointer) {
-          cancelled = true;
-          reset();
-        }
+        if (e.pointerId === activePointer) cancel();
       },
       { signal: this.inputEvents.signal },
     );
@@ -5395,6 +5439,8 @@ void main() {`,
       "pointerleave",
       () => {
         this.pendingHover = null;
+        lastPointer = null;
+        this.detailHoverRefreshPending = false;
         this.pointer.set(0, 0);
         this.setHover(null);
         this.setDetailHover(null);
@@ -6020,7 +6066,7 @@ void main() {`,
     );
     if (this.detailPulloutGroup) {
       const t = THREE.MathUtils.clamp(this.detailDrawer.value, 0, 1);
-      if (t < 0.002) {
+      if (t < 0.002 || this.usePortraitDetailSheet()) {
         this.detailPulloutGroup.visible = false;
       } else {
         this.model.updateMatrixWorld();
@@ -6338,7 +6384,9 @@ void main() {`,
             hoverLift(this.selectedCell),
           z: this.model.position.z,
           aspect: this.container.clientWidth / this.container.clientHeight,
+          height: this.container.clientHeight,
           drawer: Math.round(this.detailDrawer.value * 1000) / 1000,
+          portraitSheet: this.usePortraitDetailSheet(),
         }
       : undefined;
     if (
@@ -6721,7 +6769,22 @@ void main() {`,
     this.clearance = this.model.position.y - selectedVisualLift - neighborTop;
     const detailSettled =
       Boolean(this.targetDetail) && detail > 0.9 && this.pulseGain < 0.01;
+    const wasInspectable = this.canInspect;
     this.canInspect = detailSettled && this.clearance > 0.3;
+    // 入场过渡期间的指针样本同样会被跳过；可检视的那一刻补算一次。
+    if (this.canInspect && !wasInspectable && this.targetDetail > 0) {
+      this.detailHoverRefreshPending = true;
+    }
+    // 旋转收敛后补算一次悬停：手势结束到落定之间的指针样本不会再被吞掉。
+    if (
+      this.detailHoverRefreshPending &&
+      this.canInspect &&
+      !this.dragging &&
+      Math.abs(this.rotation - this.targetRotation) <= 0.004
+    ) {
+      this.detailHoverRefreshPending = false;
+      this.refreshDetailHover();
+    }
     const fixedDetailRaised =
       detailSettled &&
       this.fixedDetailLiftTarget !== undefined &&
@@ -6993,12 +7056,27 @@ void main() {`,
         Math.round(((1 - p.y) * this.container.clientHeight) / 2),
       ];
     };
+    const { min, max } = this.modelBounds;
+    const detailCassetteBottom = this.targetDetail && !this.modelBounds.isEmpty()
+      ? Math.max(
+          project(min.x, min.y, min.z)[1],
+          project(min.x, min.y, max.z)[1],
+          project(max.x, min.y, min.z)[1],
+          project(max.x, min.y, max.z)[1],
+        )
+      : null;
     return {
       cardPlaneZ: this.cardPlaneZ,
       topLeft: project(-2.5, 3.7, 0),
       topRight: project(2.5, 3.7, 0),
+      detailCassetteBottom,
       labelTopLeft: project(-1.855, 3.27, 0.255),
       labelBottomLeft: project(-1.855, 2.81, 0.255),
+      stickerCenter: project(
+        STICKER_LOCAL_X,
+        STICKER_LOCAL_Y,
+        this.glassFrontZ + STICKER_PLATE_LIFT,
+      ),
       modelPosition: this.model.position
         .toArray()
         .map((v) => Math.round(v * 10000) / 10000),

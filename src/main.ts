@@ -77,6 +77,11 @@ $("#stage").innerHTML = `
   <div id="clean-archive-title" class="clean-archive-title" aria-hidden="true"></div>
   <div id="clean-archive-cover" class="clean-archive-cover" aria-hidden="true" data-visible="false"></div>
   <aside id="model-votes-panel" class="model-votes" aria-label="模型票数排行" data-phase="hidden"></aside>
+  <nav id="touch-nav" class="touch-nav" aria-label="档案导航">
+    <button type="button" data-action="open-search" data-nav="archive">检索</button>
+    <button type="button" data-action="open-saved" data-nav="archive">收藏</button>
+    <button type="button" data-action="back-to-archive" data-nav="detail">返回总览</button>
+  </nav>
   <div id="clean-title-live" class="clean-title-live" aria-live="polite" aria-atomic="true"></div>
   <div id="detail-access" class="detail-access" hidden>
     <button id="detail-access-toggle" type="button" aria-expanded="false" aria-controls="detail-access-content">查看详情</button>
@@ -364,10 +369,37 @@ function savePrefs() {
   );
 }
 let previousLayout = "";
+/** A thumb has no keyboard: coarse pointers get their own entry points. */
+const pointerIsCoarse = () => matchMedia("(pointer: coarse)").matches;
+/** off = hidden, bar = readable entry only, sheet = entry plus the text panel. */
+type DetailPanel = "off" | "bar" | "sheet";
+function setDetailPanel(panel: DetailPanel) {
+  const prev = detailAccess.dataset.panel;
+  if (prev !== panel) detailAccess.dataset.panel = panel;
+  const stage = $("#stage");
+  if (stage.dataset.detailPanel !== panel) stage.dataset.detailPanel = panel;
+  if (
+    panel === "off" &&
+    (prev === "bar" || prev === "sheet") &&
+    detailAccess.contains(document.activeElement)
+  ) {
+    $("#three-scene").focus({ preventScroll: true });
+  }
+}
+/** Touch entries keep their slot across modes and leave during the intro. */
+function syncTouchNav() {
+  const stage = $("#stage");
+  const intro = String(Boolean(scene?.isIntroActive));
+  if (stage.dataset.intro !== intro) stage.dataset.intro = intro;
+}
+function detailPanelFor(coarse: boolean, layout: string, open: boolean): DetailPanel {
+  if (!coarse || layout !== "portrait") return "off";
+  return open ? "sheet" : "bar";
+}
 function fit() {
   const stage = $("#stage");
   const viewport = $("#viewport");
-  const coarse = matchMedia("(pointer: coarse)").matches;
+  const coarse = pointerIsCoarse();
   const { width, height, scale, kind } = viewportLayout(
     viewport.clientWidth,
     viewport.clientHeight,
@@ -402,6 +434,17 @@ function fit() {
     previousLayout = layoutKey;
     scene?.resize();
   }
+  syncTouchNav();
+  // A pointer change (hybrid tablet, DevTools) keeps the layout key but swaps
+  // the readable detail panel and detail camera framing.
+  if (
+    mode === "detail" &&
+    detailAccess.dataset.panel !==
+      detailPanelFor(coarse, kind, scene?.isDetailCardOpen ?? false)
+  ) {
+    syncDetailAccess();
+    scene?.resize();
+  }
   cleanTitle.resize();
   cleanCover.resize();
   modelVotesPanel.resize();
@@ -426,8 +469,20 @@ function focusArchiveOverview() {
 function syncDetailAccess() {
   const record = records[selected];
   detailAccess.hidden = mode !== "detail" || !record;
-  if (detailAccess.hidden) return;
+  if (detailAccess.hidden) {
+    // The DOM outlives the mode, so leave it collapsed for the next visit.
+    setDetailPanel("off");
+    detailAccessToggle.textContent = "查看详情";
+    detailAccessToggle.setAttribute("aria-expanded", "false");
+    detailAccessContent.hidden = true;
+    return;
+  }
   const open = scene?.isDetailCardOpen ?? false;
+  // The 3D pull-out document lands at roughly 4 px per line on a phone, so a
+  // touch portrait screen also publishes the same text as a readable panel.
+  setDetailPanel(
+    detailPanelFor(pointerIsCoarse(), $("#stage").dataset.layout ?? "", open),
+  );
   detailAccessToggle.textContent = open ? "收起详情" : "查看详情";
   detailAccessToggle.setAttribute("aria-expanded", String(open));
   if (!open && detailAccessContent.contains(document.activeElement)) {
@@ -570,6 +625,9 @@ function closeModal(afterClose?: () => void) {
     modalSiblings = [];
     modelVotesPanel.setPaused(false);
     previousFocus?.focus({ preventScroll: true });
+    if (document.activeElement === document.body) {
+      $("#three-scene").focus({ preventScroll: true });
+    }
     afterClose?.();
   });
 }
@@ -655,6 +713,9 @@ document.addEventListener("click", (e) => {
   }
   const action = el.dataset.action;
   if (action === "close-modal") closeModal();
+  if (action === "open-search") openModal("search");
+  if (action === "open-saved") openModal("saved");
+  if (action === "back-to-archive") setMode("archive");
   if (action === "reset-search") {
     modal = "search";
     searchQuery = "";
@@ -836,6 +897,7 @@ function bindScene(scene: ArchiveScene) {
   };
   scene.onIntroChange = (active) => {
     if (!started) return;
+    syncTouchNav();
     syncCleanTitle(!active && motionActive("surfaceTransitions") && mode === "archive");
     syncCleanCover(!active && motionActive("surfaceTransitions") && mode === "archive");
     if (mode === "archive") {
@@ -1078,6 +1140,7 @@ function completeStartup() {
   // Place the grid in frame immediately and play the 4-stage overview entrance.
   scene?.revealImmediately();
   if (reviewParams.get("scene") !== "detail") scene?.playIntro();
+  syncTouchNav();
   if (mode === "archive" && !scene?.isIntroActive) {
     modelVotesPanel.startIntro(false);
   }
@@ -1117,7 +1180,10 @@ const rhine = {
       if (!records.length || !Number.isFinite(i)) return;
       select(i);
     },
-    replayIntro: () => scene?.playIntro(),
+    replayIntro: () => {
+      scene?.playIntro();
+      syncTouchNav();
+    },
     slotLightGain: (gain: number) => scene?.setOverviewSlotLightGain(gain),
     setCardPhoto: (src: string | null, index?: number) => {
       if (!records.length) return;

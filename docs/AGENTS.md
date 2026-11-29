@@ -68,4 +68,6 @@
 | 校验入场四阶段与减少动态效果 | `node scripts/check-startup-motion.mjs`（默认访问 `5190`，可用 `REVIEW_URL` 覆盖） |
 | 校验循环阵列与可见性 | `node scripts/check-loop.mjs`、`node scripts/check-archive-visibility.mjs` |
 | 校验视口适配 | `npm run check:viewport` |
+| 校验触屏命中区、详情构图与票数面板 | `node scripts/check-touch-layout.mjs`（默认访问 `5190`，可用 `REVIEW_URL` / `PLAYWRIGHT_MODULE` 覆盖） |
+| 校验详情旋转后悬停恢复 | `node scripts/check-detail-hover.mjs`（默认访问 `5190/?scene=detail`，可用 `REVIEW_URL` 覆盖） |
 | 校验 PWA 重定向恢复 | `node --test scripts/check-pwa-redirect.mjs` |

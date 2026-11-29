@@ -45,6 +45,8 @@ button {
 }
 #viewport {
   width: 100vw;
+  /* iOS before 15.4 has no dvh; without the vh fallback the stage collapses. */
+  height: 100vh;
   height: 100dvh;
   position: relative;
   overflow: hidden;
@@ -491,7 +493,7 @@ button {
   animation: loading 1.3s ease-in-out infinite;
 }
 .error-state {
-  width: 700px;
+  width: min(700px, calc(100% - 40px));
   text-align: center;
 }
 .error-state strong {
@@ -598,7 +600,9 @@ button {
   width: min(88%, 38rem);
   color: #171410;
 }
-#stage:has(.detail-access:focus-within) > .three-scene {
+/* Focus reveals the keyboard detail panel. Touch portrait screens show bar/sheet
+   entries instead, so they must not dim the scene to 0.15. */
+#stage:not([data-detail-panel="sheet"]):not([data-detail-panel="bar"]):has(.detail-access:focus-within) > .three-scene {
   opacity: 0.15;
 }
 .detail-access button,
@@ -952,15 +956,21 @@ button {
   white-space: nowrap;
   transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.model-votes:not([data-dissolving="true"]) .model-vote-row:hover .model-vote-name,
-.model-votes:not([data-dissolving="true"]) .model-vote-row:hover .model-vote-metrics,
 .model-votes:not([data-dissolving="true"]) .model-vote-row:focus-visible .model-vote-name,
 .model-votes:not([data-dissolving="true"]) .model-vote-row:focus-visible .model-vote-metrics {
   transform: translateX(3px);
 }
-.model-vote-row:hover .model-vote-name,
 .model-vote-row:focus-visible .model-vote-name {
   color: #0b0907;
+}
+@media (hover: hover) {
+  .model-votes:not([data-dissolving="true"]) .model-vote-row:hover .model-vote-name,
+  .model-votes:not([data-dissolving="true"]) .model-vote-row:hover .model-vote-metrics {
+    transform: translateX(3px);
+  }
+  .model-vote-row:hover .model-vote-name {
+    color: #0b0907;
+  }
 }
 .model-vote-sep {
   flex: none;

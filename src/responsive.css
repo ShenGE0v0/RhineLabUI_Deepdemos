@@ -6,12 +6,13 @@
 @media (display-mode: standalone) { body { overscroll-behavior: none; } }
 .three-scene canvas { touch-action: none; }
 [data-layout="desktop"] .terminal-modal { max-width: calc(100% - 100px); }
+[data-layout="desktop"] .clean-archive-title { max-width: calc(100% - 2 * var(--edge, 59px) - 340px); }
 
 /* Compact controls use actual CSS pixels, independent of render resolution. */
 #stage:is([data-layout="compact"], [data-layout="portrait"]) {
-  --edge: max(20px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --edge: max(18px, env(safe-area-inset-left), env(safe-area-inset-right));
   --top-edge: max(16px, env(safe-area-inset-top));
-  --bottom-edge: max(12px, env(safe-area-inset-bottom));
+  --bottom-edge: max(14px, env(safe-area-inset-bottom));
 }
 :is([data-layout="compact"], [data-layout="portrait"]) .clean-archive-title { top: var(--top-edge); right: var(--edge); font-size: 18px; }
 :is([data-layout="compact"], [data-layout="portrait"]) .clean-archive-cover { top: calc(var(--top-edge) + 30px); right: var(--edge); width: clamp(132px, 24vw, 184px); border-radius: 3px; }
@@ -31,9 +32,9 @@
 :is([data-layout="compact"], [data-layout="portrait"]) .key { display: none; }
 
 /* Portrait keeps the specimen above an independently scrollable document. */
-[data-layout="portrait"] .clean-archive-title { font-size: clamp(11px, 3.85vw, 15px); }
-[data-layout="portrait"] .clean-archive-cover { top: calc(var(--top-edge) + 26px); width: min(148px, 38vw); }
-[data-layout="portrait"] .model-votes { top: auto; bottom: var(--bottom-edge, 12px); left: var(--edge); width: fit-content; max-width: calc(100% - 2 * var(--edge)); }
+[data-layout="portrait"] .clean-archive-title { font-size: clamp(12px, 3.85vw, 16px); }
+[data-layout="portrait"] .clean-archive-cover { top: calc(var(--top-edge) + 28px); width: clamp(118px, 36vw, 156px); }
+[data-layout="portrait"] .model-votes { top: auto; bottom: var(--bottom-edge, 14px); left: var(--edge); width: fit-content; max-width: calc(100% - 2 * var(--edge)); }
 [data-layout="portrait"] .model-votes-layout { flex-direction: column-reverse; }
 [data-layout="portrait"] .model-votes-grid { width: max-content; max-width: min(276px, calc(100vw - 2 * var(--edge))); padding: 0 0 8px; gap: 8px; }
 [data-layout="portrait"] .archive-atmosphere::before { background: linear-gradient(180deg, rgb(var(--archive-mist-rgb)), transparent 29%, transparent 46%, rgba(var(--archive-mist-rgb), .8) 65%, rgb(var(--archive-mist-rgb)) 82%); }
@@ -58,10 +59,14 @@
 :is([data-layout="compact"], [data-layout="portrait"]) .result-name > b { font-size: 12px; flex-basis: 48px; }
 :is([data-layout="compact"], [data-layout="portrait"]) .search-results { height: auto; overflow: visible; }
 :is([data-layout="compact"], [data-layout="portrait"]) .modal-bottom { position: static; margin-top: 22px; gap: 12px; font-size: 8px; flex-wrap: wrap; }
-[data-layout="compact"] .toast { bottom: calc(var(--bottom-edge, 12px) + 52px); max-width: calc(100% - 2 * var(--edge)); font-size: 13px; white-space: normal; }
-[data-layout="portrait"] .toast { top: auto; bottom: calc(var(--bottom-edge, 12px) + 52px); left: 50%; transform: translateX(-50%); max-width: calc(100% - 2 * var(--edge)); font-size: 12.5px; text-align: center; white-space: normal; }
+[data-layout="compact"] .toast { bottom: calc(var(--bottom-edge, 14px) + 54px); max-width: calc(100% - 2 * var(--edge)); font-size: 13px; white-space: normal; }
+[data-layout="portrait"] .toast { top: auto; bottom: calc(var(--bottom-edge, 14px) + 64px); left: 50%; transform: translateX(-50%); max-width: calc(100% - 2 * var(--edge)); font-size: 12.5px; text-align: center; white-space: normal; }
 
-@media (max-height: 460px) {
+/* Short phone landscape viewports (375–430 px tall) tighten header, cover,
+   model votes and modal spacing so nothing crowds the 3D scene. */
+@media (max-height: 499px) {
+  [data-layout="compact"] .clean-archive-title { font-size: 15px; max-width: calc(100% - 2 * var(--edge) - 240px); }
+  [data-layout="compact"] .clean-archive-cover { top: calc(var(--top-edge) + 24px); width: clamp(118px, 19vw, 162px); }
   [data-layout="compact"] .model-votes { --stack-step: 25px; --flyer-size: 20px; }
   [data-layout="compact"] .model-votes-bar { min-height: 28px; }
   [data-layout="compact"] .model-vote-provider-img { width: 18px; height: 18px; }
@@ -69,11 +74,16 @@
   [data-layout="compact"] .model-vote-name { font-size: 11.5px; }
   [data-layout="compact"] .model-vote-sep { font-size: 10.5px; }
   [data-layout="compact"] :is(.model-vote-score, .model-vote-count) { font-size: 10.5px; }
+  [data-layout="compact"] .terminal-modal h2 { font-size: 19px; margin: 10px 0; }
+  [data-layout="compact"] .search-field { height: 40px; }
+  [data-layout="compact"] .category-filters { padding: 6px 0; }
+  [data-layout="compact"] .result-row { min-height: 54px; }
+  [data-layout="compact"] .modal-bottom { margin-top: 12px; }
 }
 
 @media (max-width: 370px) {
   #stage[data-layout="portrait"] { --edge: max(14px, env(safe-area-inset-left), env(safe-area-inset-right)); }
-  /* Narrow screens keep their 12px side insets, minus the top one now owned
+  /* Narrow screens keep their 14px side insets, minus the top one now owned
      by the sticky bar. */
   [data-layout="portrait"] .terminal-modal { padding: 0 12px 12px; }
   [data-layout="portrait"] .modal-top { padding-top: 12px; }
@@ -87,4 +97,267 @@
   [data-layout="portrait"] .model-vote-name { font-size: 11.5px; }
   [data-layout="portrait"] .model-vote-sep { font-size: 10.5px; }
   [data-layout="portrait"] :is(.model-vote-score, .model-vote-count) { font-size: 10.5px; }
+}
+
+/* Touch has no `/`, no `Home` and no `Esc`, so the archive index, the saved list
+   and the way back out of a detail view need their own borderless entries.
+   Sizes divide by --stage-scale so tablets in landscape (where #stage is scaled
+   down) still land on 44 viewport CSS pixels. */
+.touch-nav { display: none; }
+#stage[data-touch="true"] > .touch-nav {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: calc(20px / var(--stage-scale, 1));
+  bottom: calc(var(--bottom-edge, 32px) / var(--stage-scale, 1));
+  left: var(--edge);
+  font-size: calc(12px / var(--stage-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  line-height: 1;
+  color: #4b4338;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity 0.34s ease-out, visibility 0s;
+}
+/* The array reveals itself first; the entries join once the intro has landed. */
+#stage[data-touch="true"][data-intro="true"]:not([data-mode="detail"]) > .touch-nav {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: none;
+}
+#stage.reduce-motion[data-touch="true"] > .touch-nav,
+#stage.reduce-surfaces[data-touch="true"] > .touch-nav {
+  transition: none;
+}
+#stage[data-touch="true"] > .touch-nav button {
+  display: inline-flex;
+  align-items: center;
+  min-width: calc(44px / var(--stage-scale, 1));
+  min-height: calc(44px / var(--stage-scale, 1));
+  padding: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+}
+/* One slot, two modes: the entries swap for the way back. */
+#stage[data-touch="true"] > .touch-nav button[data-nav="detail"] { display: none; }
+#stage[data-touch="true"][data-mode="detail"] > .touch-nav button[data-nav="detail"] { display: inline-flex; }
+#stage[data-touch="true"][data-mode="detail"] > .touch-nav button[data-nav="archive"] { display: none; }
+#stage[data-layout="portrait"][data-touch="true"] > .touch-nav {
+  top: max(4px, calc(var(--top-edge, 16px) - 12px));
+  bottom: auto;
+}
+/* Reserve the top-left column for the touch entries on portrait screens. */
+#stage[data-layout="portrait"][data-touch="true"] .clean-archive-title {
+  max-width: calc(100% - 2 * var(--edge) - 116px);
+}
+
+/* Compensate for stage scaling when sizing touch targets. */
+#stage[data-touch="true"] .model-votes-bar {
+  min-height: calc(44px / var(--stage-scale, 1));
+}
+#stage[data-touch="true"] .model-vote-row {
+  min-height: calc(40px / var(--stage-scale, 1));
+}
+@media (max-height: 499px) {
+  #stage[data-touch="true"] .model-vote-row {
+    min-height: calc(32px / var(--stage-scale, 1));
+  }
+}
+/* A tablet in landscape keeps the desktop modal geometry, so its tap areas grow
+   around the label: a taller control would push the result list into the
+   absolutely positioned footer. */
+#stage[data-layout="desktop"][data-touch="true"] :is(.modal-top button, .category-filters button) {
+  position: relative;
+}
+#stage[data-layout="desktop"][data-touch="true"] :is(.modal-top button, .category-filters button)::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: calc(44px / var(--stage-scale, 1));
+  transform: translateY(-50%);
+}
+
+/* Landscape tablets (900–1099 px wide, e.g. iPad 1024×768) sit in compact
+   mode; bridge their typography, cover & spacing toward the 1180+ desktop scale. */
+@media (min-width: 900px) and (min-height: 600px) {
+  #stage[data-layout="compact"] {
+    --edge: max(36px, env(safe-area-inset-left), env(safe-area-inset-right));
+    --top-edge: max(32px, env(safe-area-inset-top));
+    --bottom-edge: max(24px, env(safe-area-inset-bottom));
+  }
+  [data-layout="compact"] .clean-archive-title { font-size: 21px; max-width: calc(100% - 2 * var(--edge) - 310px); }
+  [data-layout="compact"] .clean-archive-cover { top: calc(var(--top-edge) + 36px); width: clamp(204px, 22vw, 232px); border-radius: 4px; }
+  [data-layout="compact"] .model-votes { --stack-step: 34px; --flyer-size: 28px; max-width: calc(100% - 2 * var(--edge) - 248px); }
+  [data-layout="compact"] .model-vote-provider-img { width: 25px; height: 25px; }
+  [data-layout="compact"] .model-vote-monogram { font-size: 16px; }
+  [data-layout="compact"] .model-votes-bar-meta { font-size: 15px; }
+  [data-layout="compact"] .model-votes-bar-count { font-size: 13.5px; }
+  [data-layout="compact"] .model-votes-chevron { font-size: 12px; }
+  [data-layout="compact"] .model-votes-grid { max-width: min(296px, 100%); gap: 9px; padding: 10px 0 4px; }
+  [data-layout="compact"] .model-vote-name { font-size: 13.5px; }
+  [data-layout="compact"] .model-vote-sep { font-size: 12px; }
+  [data-layout="compact"] .model-vote-score { font-size: 13px; }
+  [data-layout="compact"] .model-vote-count { font-size: 12px; }
+  [data-layout="compact"] .toast { font-size: 14px; }
+}
+
+/* Portrait tablets (>= 700 px wide, e.g. iPad 768×1024 to 1024×1366) expand
+   margins, type, cover and panel scale instead of keeping 390px phone sizing. */
+@media (min-width: 700px) {
+  #stage[data-layout="portrait"] {
+    --edge: max(36px, env(safe-area-inset-left), env(safe-area-inset-right));
+    --top-edge: max(32px, env(safe-area-inset-top));
+    --bottom-edge: max(28px, env(safe-area-inset-bottom));
+  }
+  [data-layout="portrait"] .clean-archive-title { font-size: clamp(19px, 2.5vw, 24px); }
+  #stage[data-layout="portrait"][data-touch="true"] .clean-archive-title {
+    max-width: calc(100% - 2 * var(--edge) - 140px);
+  }
+  [data-layout="portrait"] .clean-archive-cover { top: calc(var(--top-edge) + 38px); width: clamp(188px, 25vw, 256px); border-radius: 4px; }
+  [data-layout="portrait"] .model-votes { --stack-step: 34px; --flyer-size: 28px; }
+  [data-layout="portrait"] .model-vote-provider-img { width: 25px; height: 25px; }
+  [data-layout="portrait"] .model-vote-monogram { font-size: 16px; }
+  [data-layout="portrait"] .model-votes-bar-meta { font-size: 15px; }
+  [data-layout="portrait"] .model-votes-bar-count { font-size: 13.5px; }
+  [data-layout="portrait"] .model-votes-chevron { font-size: 12px; }
+  [data-layout="portrait"] .model-votes-grid { max-width: min(312px, calc(100vw - 2 * var(--edge))); gap: 10px; padding: 0 0 10px; }
+  [data-layout="portrait"] .model-vote-name { font-size: 14px; }
+  [data-layout="portrait"] .model-vote-sep { font-size: 12.5px; }
+  [data-layout="portrait"] .model-vote-score { font-size: 13.5px; }
+  [data-layout="portrait"] .model-vote-count { font-size: 12px; }
+  [data-layout="portrait"] .toast { font-size: 14.5px; bottom: calc(var(--bottom-edge, 28px) + 64px); }
+  #stage[data-layout="portrait"][data-touch="true"] > .touch-nav { font-size: 13.5px; gap: 24px; }
+}
+@media (min-width: 960px) {
+  #stage[data-layout="portrait"] {
+    --edge: max(44px, env(safe-area-inset-left), env(safe-area-inset-right));
+    --top-edge: max(40px, env(safe-area-inset-top));
+    --bottom-edge: max(36px, env(safe-area-inset-bottom));
+  }
+}
+
+/* The 3D pull-out document lands at roughly 4 px per line on a phone. Portrait
+   touch screens therefore publish the same text as a borderless panel and let
+   the scene recede behind it, while shifting the cassette above 54%. */
+#stage > .three-scene { transition: opacity 0.3s ease-out; }
+#stage.reduce-motion > .three-scene,
+#stage.reduce-surfaces > .three-scene { transition: none; }
+#stage[data-detail-panel="sheet"] > .three-scene { opacity: 0.58; }
+#stage[data-layout="portrait"][data-touch="true"] :is(#detail-access[data-panel="bar"], #detail-access[data-panel="sheet"]) {
+  position: absolute;
+  z-index: 8;
+  inset: auto var(--edge) calc(var(--bottom-edge, 14px) + 6px) var(--edge);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
+  border: 0;
+  color: #171410;
+  font-size: 12.5px;
+  line-height: 1.72;
+}
+#stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel="bar"] {
+  pointer-events: none;
+}
+#stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel="bar"] > button {
+  pointer-events: auto;
+}
+/* Start below the specimen card instead of on top of it, and let the text take
+   whatever room is left. */
+#stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel="sheet"] {
+  top: 54%;
+  bottom: calc(var(--bottom-edge, 14px) + 6px);
+}
+#stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel] > button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #4b4338;
+}
+#stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel="sheet"] section {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-height: 0;
+  margin-top: 8px;
+  padding-bottom: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 0;
+}
+#stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel="sheet"] h2 {
+  margin: 0 0 2px;
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: 0.2px;
+}
+#stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel="sheet"] h3 {
+  margin: 10px 0 1px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  color: #82796a;
+}
+#stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel="sheet"] p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.72;
+}
+/* `display` here would otherwise resurrect [hidden] controls, which is exactly
+   how an absent prompt or source must stay out of the way. */
+#stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel="sheet"] section :is(button, a):not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 10.5px;
+  letter-spacing: 0.6px;
+}
+#stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel="sheet"] #detail-access-meta {
+  color: #82796a;
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+@media (min-width: 700px) {
+  #stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel="sheet"] {
+    top: 56%;
+    max-width: 680px;
+    margin-inline: auto;
+  }
+  #stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel] > button {
+    font-size: 13.5px;
+  }
+  #stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel="sheet"] h2 {
+    font-size: 19px;
+  }
+  #stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel="sheet"] h3 {
+    font-size: 10.5px;
+    margin: 14px 0 2px;
+  }
+  #stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel="sheet"] p {
+    font-size: 14.5px;
+  }
+  #stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel="sheet"] #detail-access-meta {
+    font-size: 11.5px;
+  }
+  #stage[data-layout="portrait"][data-touch="true"] #detail-access[data-panel="sheet"] section :is(button, a):not([hidden]) {
+    font-size: 12px;
+  }
 }

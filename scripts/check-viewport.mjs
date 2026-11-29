@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { viewportLayout, archiveFraming } from "../src/viewport-layout.ts";
 import { renderDimensions, qualityPresets } from "../src/render-quality.ts";
 
-for (const [w,h,touch] of [[1920,1080,false],[2560,1080,false],[1280,1024,false],[844,390,true],[390,844,true],[320,568,true]]) {
+for (const [w,h,touch] of [
+  [1920,1080,false],[2560,1080,false],[1280,1024,false],
+  [667,375,true],[844,390,true],[932,430,true],
+  [390,844,true],[320,568,true],
+  [768,1024,true],[820,1180,true],[1024,1366,true],
+  [1024,768,true],[1180,820,true],[1366,1024,true],
+]) {
   const layout=viewportLayout(w,h,touch);
   assert.ok(Math.abs(layout.width*layout.scale-w)<1e-8);
   assert.ok(Math.abs(layout.height*layout.scale-h)<1e-8);
