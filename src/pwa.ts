@@ -9,7 +9,7 @@ function refresh() {
   if (notice) notice.hidden = !registration?.waiting;
 }
 
-export async function initPwa(_notify: (message: string) => void) {
+export async function initPwa() {
   if (started || !import.meta.env.PROD || !window.isSecureContext || !("serviceWorker" in navigator)) return;
   started = true;
   try {

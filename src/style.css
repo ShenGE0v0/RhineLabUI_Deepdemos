@@ -1011,16 +1011,6 @@ button {
   transition: none !important;
   transition-delay: 0ms !important;
 }
-@keyframes modalEnter {
-  from {
-    opacity: 0;
-    transform: translateY(25px) scale(0.99);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
 .reduce-motion * {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;

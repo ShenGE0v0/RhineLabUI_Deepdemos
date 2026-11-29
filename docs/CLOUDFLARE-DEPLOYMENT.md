@@ -19,7 +19,7 @@ npm run build:cloudflare
 
 发行包自动生成 `_headers` 与 `404.html`：
 
-- `/fonts/misans-webfont-4.3.1/*` 与带内容哈希的 GLB 模型（`assets/archive-(cassette|assembly).<16位十六进制>.glb`）配置为 `public, max-age=31536000, immutable`。
+- `/fonts/misans-webfont-4.3.1/*` 与带内容哈希的 GLB 模型（`assets/archive-cassette.<16位十六进制>.glb`）配置为 `public, max-age=31536000, immutable`。
 - `/`、`/index.html`、`/update*`、`/sw.js` 配置为 `no-cache, no-store, must-revalidate`。
 - `/manifest.webmanifest` 与 `/pwa-build.json` 配置为 `no-cache, must-revalidate`。
 - `404.html` 防止缺失的模型或静态资源误回落为首页 HTML。

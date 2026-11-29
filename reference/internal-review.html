@@ -34,7 +34,7 @@ function draw(){
 try{
  await Promise.all(scenes.map((s,i)=>s.load(i?'/assets/archive-cassette.glb':'/reference/internal-study/assembly-before.glb')));
  for(const s of scenes){s.scene.fog=null;for(const child of s.scene.children)if(child.isMesh||child.isGroup)child.visible=false;}
- groups.push(...await Promise.all(scenes.map((s,i)=>asset(s,i?'/assets/archive-assembly.glb':'/reference/internal-study/assembly-before.glb'))));
+ groups.push(...await Promise.all(scenes.map((s,i)=>asset(s,i?'/assets/archive-cassette.glb':'/reference/internal-study/assembly-before.glb'))));
  for(const s of scenes){
  const grid=new THREE.GridHelper(8,32,0xaaa99d,0xbab9ae);grid.rotation.x=Math.PI/2;grid.position.z=-.065;s.scene.add(grid);grids.push(grid);
 }

@@ -106,7 +106,7 @@ globalThis.createImageBitmap = async () => ({
   close() {},
 });
 const bytes = await readFile(
-  new URL("../public/assets/archive-assembly.glb", import.meta.url),
+  new URL("../public/assets/archive-cassette.glb", import.meta.url),
 );
 const asset = (
   await new GLTFLoader().parseAsync(
@@ -123,7 +123,7 @@ asset.traverse((mesh) => {
   )
     glass = mesh;
 });
-assert.ok(glass, "REF_Glass is present in the delivered assembly");
+assert.ok(glass, "REF_Glass is present in the delivered cassette");
 const box = new THREE.Box3().setFromObject(glass);
 assert.ok(box.min.z > 0.04 && box.max.z < 0.06);
 assert.ok(

@@ -12,7 +12,7 @@ const files=all.map(path=>path.replaceAll('\\','/')).filter(path=>
   /^assets\/model-providers\/[a-z\d-]+\.svg$/.test(path)||
   covers.has(path)||
   /^fonts\/.*\.(woff2|pdf|txt|json|md)$/.test(path)
-).filter(path=>!/^assets\/archive-(cassette|assembly)\.glb$/.test(path)).sort();
+).filter(path=>!/^assets\/archive-cassette\.glb$/.test(path)).sort();
 if(!files.some(path=>/^assets\/index-.*\.js$/.test(path)))throw Error('Build the application before generating the offline cache.');
 for(const cover of covers)if(!files.includes(cover))throw Error(`Missing built cover: ${cover}`);
 const worker=await readFile('scripts/pwa-worker.js','utf8');

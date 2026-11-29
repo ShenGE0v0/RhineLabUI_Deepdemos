@@ -64,7 +64,7 @@
 | 校验档案结构与导出一致性 | `npm run check:content` |
 | 构建网页版 + PWA 资源清单 | `npm run build` |
 | 打包 Cloudflare Pages 静态发行包 | `npm run build:cloudflare` |
-| 校验卡匣与拆解 GLB 结构 | `node scripts/check-shell.mjs`、`node scripts/check-assembly.mjs` |
+| 校验卡匣 GLB 结构 | `node scripts/check-shell.mjs` |
 | 校验冷启动、入场四阶段与减少动态效果 | `node scripts/check-startup-motion.mjs`（校验静态首屏绘制、脚本失败恢复、节点复用、四阶段入场与零编译；默认访问 `5190`，可用 `REVIEW_URL` / `PLAYWRIGHT_MODULE` / `REVIEW_CHANNEL` 覆盖） |
 | 校验循环阵列与可见性 | `node scripts/check-loop.mjs`、`node scripts/check-archive-visibility.mjs` |
 | 校验视口适配 | `npm run check:viewport` |

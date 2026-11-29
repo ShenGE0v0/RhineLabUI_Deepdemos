@@ -29,7 +29,7 @@ for (const { path, bytes } of entries) {
   await mkdir(dirname(target), { recursive: true });
   await writeFile(target, bytes);
 }
-const immutable = files.filter(path => /^assets\/archive-(cassette|assembly)\.[a-f0-9]{16}\.glb$/.test(path));
+const immutable = files.filter(path => /^assets\/archive-cassette\.[a-f0-9]{16}\.glb$/.test(path));
 const headers = [
   '/fonts/misans-webfont-4.3.1/*\n  Cache-Control: public, max-age=31536000, immutable',
   ...immutable.map(path => `/${path}\n  Cache-Control: public, max-age=31536000, immutable`),

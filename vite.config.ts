@@ -8,7 +8,7 @@ const cassette = "assets/archive-cassette.glb";
 export default defineConfig(({ command }) => {
   // The document preload and runtime loader use the same versioned URL.
   const models = command === "build"
-    ? [cassette, "assets/archive-assembly.glb"].map((key) => {
+    ? [cassette].map((key) => {
         const source = readFileSync(`public/${key}`);
         const hash = createHash("sha256").update(source).digest("hex").slice(0, 16);
         const fileName = key.replace(/\.glb$/, `.${hash}.glb`);

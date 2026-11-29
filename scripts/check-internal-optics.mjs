@@ -15,7 +15,7 @@ globalThis.createImageBitmap = async () => ({
 });
 
 const bytes = await readFile(
-  new URL("../public/assets/archive-assembly.glb", import.meta.url),
+  new URL("../public/assets/archive-cassette.glb", import.meta.url),
 );
 const scene = (
   await new GLTFLoader().parseAsync(
@@ -26,35 +26,43 @@ const scene = (
 scene.updateMatrixWorld(true);
 
 const layers = [];
-const parts = new Map();
+const surfaces = new Set();
 scene.traverse((mesh) => {
   if (!mesh.isMesh) return;
   const name = mesh.material.name.replace(/\.\d+$/, "");
-  const part = mesh.userData.assemblyPart;
-  parts.set(part, (parts.get(part) ?? 0) + 1);
+  surfaces.add(name);
   if (["REF_Acrylic", "REF_CardPrint", "REF_Glass", "REF_FrameMint"].includes(name))
     layers.push({ name, box: new THREE.Box3().setFromObject(mesh) });
 });
 
-assert.deepEqual([...parts.keys()].sort(), ["body", "card"]);
-assert.ok(parts.get("body") >= 9);
-assert.ok(parts.get("card") >= 1);
-assert.ok(!parts.has("optical-core"));
-assert.ok(!parts.has("optical-lenses"));
+assert.ok(surfaces.has("REF_Glass"));
+assert.ok(surfaces.has("REF_CardPrint"));
+assert.ok(surfaces.has("REF_FrameMint"));
+assert.ok(surfaces.has("REF_Acrylic"));
+assert.ok(!surfaces.has("optical-core"));
+assert.ok(!surfaces.has("optical-lenses"));
+assert.ok(!surfaces.has("REF_shadow_catcher"));
 
-const byName = (name) => layers.filter((layer) => layer.name === name);
-const acrylic = byName("REF_Acrylic");
-const card = byName("REF_CardPrint");
-const glass = byName("REF_Glass");
-const frame = byName("REF_FrameMint");
-assert.equal(acrylic.length, 1);
-assert.equal(card.length, 1);
-assert.equal(glass.length, 1);
-assert.ok(frame.length >= 1);
+const unionLayer = (name) => {
+  const list = layers.filter((layer) => layer.name === name);
+  assert.ok(list.length >= 1, `Missing REF layer: ${name}`);
+  const box = list[0].box.clone();
+  for (let i = 1; i < list.length; i++) box.union(list[i].box);
+  return { count: list.length, box };
+};
+const acrylic = unionLayer("REF_Acrylic");
+const card = unionLayer("REF_CardPrint");
+const glass = unionLayer("REF_Glass");
+const frame = unionLayer("REF_FrameMint");
+assert.equal(acrylic.count, 1);
+assert.equal(card.count, 2);
+assert.equal(glass.count, 1);
+assert.equal(frame.count, 2);
 
-const cardBox = card[0].box;
-const glassBox = glass[0].box;
-const acrylicBox = acrylic[0].box;
+const cardBox = card.box;
+const glassBox = glass.box;
+const acrylicBox = acrylic.box;
+const frameBox = frame.box;
 assert.ok(cardBox.min.z > acrylicBox.min.z);
 assert.ok(glassBox.min.z > cardBox.max.z);
 assert.ok(
@@ -68,10 +76,7 @@ assert.ok(
   "REF_CardPrint spans both the front and back printed faces",
 );
 assert.ok(
-  frame.some(
-    ({ box }) =>
-      box.max.z > glassBox.max.z && box.min.z < cardBox.min.z,
-  ),
+  frameBox.max.z > glassBox.max.z && frameBox.min.z < cardBox.min.z,
   "Mint frame wraps both the front glass and the rear card",
 );
 
@@ -79,7 +84,7 @@ console.log(
   JSON.stringify(
     {
       passed: true,
-      parts: Object.fromEntries(parts),
+      surfaces: [...surfaces].sort(),
       cardDepth: [cardBox.min.z, cardBox.max.z],
       glassDepth: [glassBox.min.z, glassBox.max.z],
       acrylicDepth: [acrylicBox.min.z, acrylicBox.max.z],

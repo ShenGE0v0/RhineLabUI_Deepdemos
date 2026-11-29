@@ -22,7 +22,7 @@ await Promise.all(Array.from({ length: 6 }, async () => {
     const bytes = Buffer.from(await response.arrayBuffer());
     if (!bytes.equals(await readFile(resolve(directory, path)))) throw Error(`${path}: content mismatch`);
     const cache = response.headers.get('cache-control') ?? '';
-    if (/^assets\/archive-(cassette|assembly)\.[a-f0-9]{16}\.glb$/.test(path) && !cache.includes('immutable'))
+    if (/^assets\/archive-cassette\.[a-f0-9]{16}\.glb$/.test(path) && !cache.includes('immutable'))
       throw Error(`${path}: missing immutable cache policy`);
     if (['sw.js', 'update.html', 'update.js'].includes(path) && !cache.includes('no-store'))
       throw Error(`${path}: update resource must not be stored by intermediary caches`);

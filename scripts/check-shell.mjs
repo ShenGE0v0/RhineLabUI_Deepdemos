@@ -26,20 +26,19 @@ async function load(path) {
   return scene;
 }
 
-const [cassette, assembly] = await Promise.all([
-  load("../public/assets/archive-cassette.glb"),
-  load("../public/assets/archive-assembly.glb"),
-]);
-for (const [scene, name] of [[cassette, "REF_ruler"], [assembly, "body__REF_Ruler"]]) {
-  const ruler = scene.getObjectByName(name);
-  assert.ok(ruler?.isMesh, name + " retains its side scale");
-  const bounds = new THREE.Box3().setFromObject(ruler);
-  assert.ok(bounds.min.y > 0.65 && bounds.max.y > 3, name + " has no bottom scale");
-}
+const cassette = await load("../public/assets/archive-cassette.glb");
+const ruler = cassette.getObjectByName("REF_ruler");
+assert.ok(ruler?.isMesh, "REF_ruler retains its side scale");
+const rulerBounds = new THREE.Box3().setFromObject(ruler);
+assert.ok(
+  rulerBounds.min.y > 0.65 && rulerBounds.max.y > 3,
+  "REF_ruler has no bottom scale",
+);
+
 const boxes = new Map();
 const meshes = new Map();
 const names = new Set();
-assembly.traverse((mesh) => {
+cassette.traverse((mesh) => {
   if (!mesh.isMesh) return;
   const name = mesh.material.name.replace(/\.\d+$/, "");
   names.add(name);
@@ -48,6 +47,12 @@ assembly.traverse((mesh) => {
   if (!meshes.has(name)) meshes.set(name, []);
   meshes.get(name).push(mesh);
 });
+
+const unionBox = (list) => {
+  const box = list[0].clone();
+  for (let i = 1; i < list.length; i++) box.union(list[i]);
+  return box;
+};
 
 for (const name of [
   "REF_Acrylic",
@@ -62,17 +67,29 @@ for (const name of [
   "REF_SealTape",
 ])
   assert.ok(names.has(name), `Missing REF surface: ${name}`);
+assert.ok(!names.has("REF_shadow_catcher"), "Render-only shadow catcher is not shipped");
 
-const glass = boxes.get("REF_Glass")[0];
-const card = boxes.get("REF_CardPrint")[0];
-const frame = boxes.get("REF_FrameMint")[0];
-const acrylic = boxes.get("REF_Acrylic")[0];
+const cassetteBox = new THREE.Box3().setFromObject(cassette);
+const cassetteSize = cassetteBox.getSize(new THREE.Vector3());
+assert.ok(Math.abs(cassetteSize.x - 5.004) < 1e-3);
+assert.ok(Math.abs(cassetteSize.y - 3.7066) < 1e-3);
+assert.ok(Math.abs(cassetteSize.z - 0.1033) < 1e-3);
+const centerX = (cassetteBox.min.x + cassetteBox.max.x) / 2;
+assert.ok(Math.abs(centerX + 4.5) < 1e-3, "REF source keeps its left-side origin");
+assert.ok(
+  Math.abs(cassetteBox.min.y) < 0.003,
+  "REF source sits within the authored 2 mm base tolerance",
+);
+
+const glass = unionBox(boxes.get("REF_Glass"));
+const card = unionBox(boxes.get("REF_CardPrint"));
+const frame = unionBox(boxes.get("REF_FrameMint"));
+const acrylic = unionBox(boxes.get("REF_Acrylic"));
 
 const seals = meshes.get("REF_SealTape");
 assert.equal(seals.length, 1, "The seal is a single unprinted paper band");
 assert.ok(!names.has("REF_SealPaper"), "The old applied label is removed");
-assert.equal(seals[0].userData.assemblyPart, "body");
-const seal = boxes.get("REF_SealTape")[0];
+const seal = unionBox(boxes.get("REF_SealTape"));
 const sealSize = seal.getSize(new THREE.Vector3());
 assert.ok(Math.abs(sealSize.x - 0.22) < 0.001);
 assert.ok(sealSize.y > 0.22 && sealSize.y < 0.24);

@@ -57,4 +57,4 @@ npm run preview
 
 - 上游为 **LBEILC / RhineLabUI**，保留 `Copyright (c) 2026 LBEILC` 和 [MIT 许可证](LICENSE)。此前引入的渲染优化保留 [PR #15 贡献署名](docs/PR15-ATTRIBUTION.md)。
 - 档案所引用的作品版权归原作者所有。厂商图标来自 Lobe Icons，品牌标志的权利归各自权利人所有。[图标来源与许可](public/licenses/lobe-icons.txt)
-- 字体与历史保留依赖组件（数字滚动组件）的来源与许可见 [MiSans](public/fonts/MiSans-license.pdf) 和 [Rolling Number](public/licenses/rolling-number.txt)。
+- 字体来源与许可见 [MiSans](public/fonts/MiSans-license.pdf)。

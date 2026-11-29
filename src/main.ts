@@ -1691,7 +1691,7 @@ function completeStartup() {
   }
   // Do not compete with font downloads or the 3.2 s overview
   // intro animation. Full offline installation begins once settled.
-  setTimeout(() => void initPwa(notify), 4500);
+  setTimeout(() => void initPwa(), 4500);
 }
 updateSelection();
 const stopDataSync = subscribeArchiveData(syncArchiveData);

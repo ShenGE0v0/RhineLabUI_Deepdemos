@@ -797,7 +797,7 @@ export class ArchiveScene {
       lane: this.selectedCell.lane + 1,
       row: this.selectedCell.row,
     };
-    const warmOutgoing = this.bakedCardTexture
+    const warmOutgoing = this.hasBakedCardTexture
       ? this.acquireOutgoingGroup()
       : null;
     if (warmOutgoing) {
@@ -1357,7 +1357,7 @@ export class ArchiveScene {
     return prewarm;
   }
   private async prewarmOutgoingPrograms() {
-    if (!this.bakedCardTexture || this.outgoingPrewarm.length) return;
+    if (!this.hasBakedCardTexture || this.outgoingPrewarm.length) return;
     // The first departing card uses a non-instanced neighbor material graph
     // that the visible array never compiles. Compiling it during load keeps the
     // first row navigation from blocking on shader compilation.
@@ -1682,8 +1682,8 @@ export class ArchiveScene {
   private cardPhotoTokens = new Map<number, number>();
   private cardPhotoSeq = 0;
   private cardStatsOverrides = new Map<number, ArchiveCardStats>();
-  /** GLB 里烘焙的 REF 卡面贴图（用于无运行时纹理时的兜底引用）。 */
-  private bakedCardTexture?: THREE.Texture;
+  /** GLB 是否内置了烘焙的 REF 卡面贴图（用于判断总览与离场副本是否共享烘焙卡面）。 */
+  private hasBakedCardTexture = false;
   private selectedIndex = 0;
   /** 卡面前表面的模型局部 Z；旧模型没有 card 角色时保留旧铭牌平面值。 */
   private cardPlaneZ = 0.255;
@@ -1969,8 +1969,8 @@ export class ArchiveScene {
         if (geom.boundingBox)
           cardPlaneZ = Math.max(cardPlaneZ, geom.boundingBox.max.z);
       }
-      if (role === "card" && !this.bakedCardTexture && source.map) {
-        this.bakedCardTexture = source.map;
+      if (role === "card" && source.map) {
+        this.hasBakedCardTexture = true;
       }
       const mat = source.clone() as THREE.MeshPhysicalMaterial;
       mat.envMapIntensity = 0.6;
@@ -2249,7 +2249,7 @@ export class ArchiveScene {
     this.appearance.prepare(this.model);
     this.applyOverviewUnderlight(this.model, "selected");
     this.appearance.apply(this.model, 0);
-    // 铭牌画布始终准备好：独立查看器的拆解模型仍然需要它。
+    // 铭牌画布始终准备好：供无烘焙卡面模型与渲染失效校验使用。
     // 2x the authored layout: the label plane is sampled at roughly a fifth of
     // its texture width in the detail shot, so 1024 px read as a smudge.
     this.labelCanvas.width = LABEL_WIDTH * LABEL_SCALE;
@@ -3861,7 +3861,7 @@ void main() {`,
     this.targetRotation = 0;
     // The overview keeps the shared baked print. The 2K record print is
     // generated only once the details are opened.
-    if (!this.bakedCardTexture) this.drawLabel(index);
+    if (!this.hasBakedCardTexture) this.drawLabel(index);
     if (index !== this.overviewBadgeFullIndex) {
       this.overviewBadgeFullDirty = true;
     }
@@ -4067,7 +4067,7 @@ void main() {`,
   }
   private createOutgoingGroup() {
     const group = this.model.clone(true);
-    if (!this.bakedCardTexture) {
+    if (!this.hasBakedCardTexture) {
       const label = group.children[group.children.length - 1] as THREE.Mesh;
       const canvas = document.createElement("canvas");
       canvas.width = this.labelCanvas.width;
@@ -4090,7 +4090,7 @@ void main() {`,
     return group;
   }
   private acquireOutgoingGroup() {
-    const pooled = this.bakedCardTexture ? this.outgoingPool.pop() : undefined;
+    const pooled = this.hasBakedCardTexture ? this.outgoingPool.pop() : undefined;
     if (pooled) {
       pooled.visible = true;
       pooled.position.copy(this.model.position);
@@ -4102,7 +4102,7 @@ void main() {`,
   }
   private releaseOutgoingGroup(group: THREE.Group) {
     this.scene.remove(group);
-    if (this.bakedCardTexture && this.outgoingPool.length < MAX_OUTGOING_POOL) {
+    if (this.hasBakedCardTexture && this.outgoingPool.length < MAX_OUTGOING_POOL) {
       group.visible = false;
       this.outgoingPool.push(group);
       return;
