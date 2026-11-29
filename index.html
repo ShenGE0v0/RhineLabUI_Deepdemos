@@ -16,9 +16,61 @@
     />
     <title>DEEPDEMOS · AI DEMO ARCHIVE</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!--
+      The first screen is static HTML plus this one small stylesheet, so the
+      entry state is painted without waiting for the app bundle or style.css.
+      main.ts finds these nodes again and takes the same #loading over.
+    -->
+    <link rel="stylesheet" href="/src/startup.css" />
+    <noscript><style>#loading { display: none; }</style></noscript>
+    <script>
+      window.addEventListener("error", (event) => {
+        const script = event.target;
+        if (!(script instanceof HTMLScriptElement) || !script.hasAttribute("data-startup-entry")) return;
+        const reconnect = () => {
+          const loading = document.querySelector("#loading");
+          const button = loading?.querySelector(".entry-start");
+          if (!button) return;
+          loading.dataset.entry = "error";
+          const label = loading.querySelector(":scope > span");
+          const status = loading.querySelector(".entry-status");
+          if (label) label.textContent = "CONNECTION INTERRUPTED";
+          if (status) status.textContent = "档案终端未能载入。";
+          button.textContent = "重新连接 →";
+          button.disabled = false;
+          button.addEventListener("click", () => location.reload(), { once: true });
+          button.focus({ preventScroll: true });
+        };
+        if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", reconnect, { once: true });
+        else reconnect();
+      }, true);
+    </script>
+    <script type="module" src="/src/startup-shell.ts" data-startup-entry></script>
   </head>
   <body>
-    <main id="viewport"><div id="stage"></div></main>
-    <script type="module" src="/src/main.ts"></script>
+    <main id="viewport">
+      <div id="stage" inert></div>
+      <div
+        id="loading"
+        class="loading"
+        role="dialog"
+        aria-modal="true"
+        aria-label="进入 DeepDemos 档案终端"
+      >
+        <div class="loading-mark" role="img" aria-label="DeepDemos — AI Demo Archive">
+          <span class="loading-wordmark">DEEPDEMOS</span>
+          <span class="loading-subtitle">AI DEMO ARCHIVE</span>
+        </div>
+        <span>CONNECTING TO DEEPDEMOS</span>
+        <i aria-hidden="true"></i>
+        <div class="entry-controls">
+          <button class="entry-start" type="button" disabled>正在准备终端…</button>
+          <p class="entry-status" role="status">资源就绪后即可进入</p>
+        </div>
+      </div>
+    </main>
+    <noscript>
+      <p style="padding: 24px; font: 16px/1.8 system-ui, sans-serif">DEEPDEMOS 需要启用 JavaScript 才能进入档案终端。</p>
+    </noscript>
   </body>
 </html>

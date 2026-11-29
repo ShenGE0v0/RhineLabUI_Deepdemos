@@ -50,7 +50,7 @@
 
 ### 调试与截图规范
 - **截图目录**：调试截图、对比截图与回归检查截图统一保存在与仓库同级的 `../RhineLabUI-screenshots/`（按任务建子目录），测试结束后仅保留必要的对照图。自动化脚本通过 `scripts/test-screenshot-path.mjs` 解析保存路径。
-- **抓图脚本注意点**：运行 `node scripts/dev-shot.mjs <url> [out.png] [js] [ms]` 时，注意第 5 个参数若传 `0` 会回落为默认等待 `9000 ms`；需要抓动画中途帧时应传入 `1` 并在 JS 表达式内自行用 `setTimeout` 控制精确时刻。
+- **抓图脚本注意点**：运行 `node scripts/dev-shot.mjs <url> [out.png] [js] [ms]` 时，注意第 4 个脚本参数（`process.argv[5]`）若传 `0` 会回落为默认等待 `9000 ms`；需要抓动画中途帧时应传入 `1` 并在 JS 表达式内自行用 `setTimeout` 控制精确时刻。
 
 ### 常用验证命令速查
 
@@ -65,9 +65,9 @@
 | 构建网页版 + PWA 资源清单 | `npm run build` |
 | 打包 Cloudflare Pages 静态发行包 | `npm run build:cloudflare` |
 | 校验卡匣与拆解 GLB 结构 | `node scripts/check-shell.mjs`、`node scripts/check-assembly.mjs` |
-| 校验入场四阶段与减少动态效果 | `node scripts/check-startup-motion.mjs`（默认访问 `5190`，可用 `REVIEW_URL` 覆盖） |
+| 校验冷启动、入场四阶段与减少动态效果 | `node scripts/check-startup-motion.mjs`（校验静态首屏绘制、脚本失败恢复、节点复用、四阶段入场与零编译；默认访问 `5190`，可用 `REVIEW_URL` / `PLAYWRIGHT_MODULE` / `REVIEW_CHANNEL` 覆盖） |
 | 校验循环阵列与可见性 | `node scripts/check-loop.mjs`、`node scripts/check-archive-visibility.mjs` |
 | 校验视口适配 | `npm run check:viewport` |
-| 校验触屏命中区、详情构图与票数面板 | `node scripts/check-touch-layout.mjs`（默认访问 `5190`，可用 `REVIEW_URL` / `PLAYWRIGHT_MODULE` 覆盖） |
+| 校验触屏导航、详情阅读层与票数面板 | `node scripts/check-touch-layout.mjs`（校验 `#mobile-dock` / `#mobile-detail-back` / `#mobile-detail-sheet`、封面轻触进详情与防陈旧封面误触、弹窗反向微粒溶解、指针切换焦点恢复、详情构图与票数面板；默认访问 `5190`，可用 `REVIEW_URL` / `PLAYWRIGHT_MODULE` 覆盖） |
 | 校验详情旋转后悬停恢复 | `node scripts/check-detail-hover.mjs`（默认访问 `5190/?scene=detail`，可用 `REVIEW_URL` 覆盖） |
 | 校验 PWA 重定向恢复 | `node --test scripts/check-pwa-redirect.mjs` |

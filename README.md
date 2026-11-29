@@ -11,6 +11,7 @@
 | [网页交接](docs/HANDOFF.md) | 当前代码基线、资产 SHA-256、控制台调试入口与待办 |
 | [开发规范与交付流程](docs/AGENTS.md) | 技术边界、编码红线、命令速查与审核交付流程 |
 | [设计规范](docs/DESIGN.md) | 网页端形态、三维阵列、卡匣、布光、卡面与音频规范 |
+| [外部数据接入指南](docs/DATA-INTEGRATION.md) | 动态数据输入、运行时 `window.rhine` 接口与模型票数注入规范 |
 | [档案数据维护](content/README.md) | `archives.json` 字段定义、数量约束与 TXT 导出校验 |
 | [Cloudflare 部署](docs/CLOUDFLARE-DEPLOYMENT.md) · [PWA 离线说明](docs/PWA.md) | 静态托管构建、缓存策略、主屏幕安装与更新恢复 |
 | 本地工作区 `../design-preview/README.md` | 仓库同级目录的 Blender 源文件、导出链与建模避坑手册 |
@@ -37,8 +38,9 @@ npm run preview
 
 ## 浏览档案
 
-- **网页纯净画布模式**：用方向键、滚轮或拖动阵列切列、翻档；指针悬停卡片时产生 3D 微抬并预选，选中卡片在卡匣正面展示作品标题、生成模型名、厂商图标、展示图、互动统计，以及右上角的 3D 工业模切贴纸（作品描述预览）。按 `Enter` 或双击展开选中卡片（长焦推进至 3/4 正面特写，保持磨砂卡匣质感），从右侧抽出的详情卡可阅读完整描述和已收录的第一轮提示词，按 `Esc` 依次收起详情卡、返回阵列。
-- **快捷检索**：按 `/` 打开检索，可按作品名、编号、模型名或分类查找档案。原作链接和下载文本可在[档案数据](content/archives.json)及 [TXT 目录](public/archives/)中查阅。
+- **网页纯净画布模式**：用方向键、滚轮或拖动阵列切列、翻档；指针悬停卡片时产生 3D 微抬并预选，选中卡片在卡匣正面展示作品标题、生成模型名、厂商图标、展示图、互动统计，以及右上角的 3D 工业模切贴纸（作品描述预览），右上角同步展示当前作品标题与封面预览，左上角模型票数面板支持点击按模型重排三维阵列。按 `Enter` 或双击展开选中卡片（长焦推进至 3/4 正面特写，保持磨砂卡匣质感），从右侧抽出的详情卡可阅读完整描述和已收录的第一轮提示词，按 `Esc` 依次收起详情卡、返回阵列。
+- **触屏与竖屏详情**：手机与平板以 1:1 原生 CSS 像素呈现，总览底部提供无底「检索 ｜ 收藏」导航并支持轻触右上角封面预览直达详情；竖屏进入详情后由底部无底阅读层呈现完整描述、第一轮提示词与档案记录，同时将 3D 卡匣抬升至上半区完整展示。
+- **快捷检索**：按 `/`（或触屏点「检索」）打开检索，可按作品名、编号、模型名或分类查找档案。原作链接和下载文本可在[档案数据](content/archives.json)及 [TXT 目录](public/archives/)中查阅。
 
 ## 修改档案
 
@@ -55,4 +57,4 @@ npm run preview
 
 - 上游为 **LBEILC / RhineLabUI**，保留 `Copyright (c) 2026 LBEILC` 和 [MIT 许可证](LICENSE)。此前引入的渲染优化保留 [PR #15 贡献署名](docs/PR15-ATTRIBUTION.md)。
 - 档案所引用的作品版权归原作者所有。厂商图标来自 Lobe Icons，品牌标志的权利归各自权利人所有。[图标来源与许可](public/licenses/lobe-icons.txt)
-- 字体与数字滚动组件的来源与许可见 [MiSans](public/fonts/MiSans-license.pdf) 和 [Rolling Number](public/licenses/rolling-number.txt)。
+- 字体与历史保留依赖组件（数字滚动组件）的来源与许可见 [MiSans](public/fonts/MiSans-license.pdf) 和 [Rolling Number](public/licenses/rolling-number.txt)。

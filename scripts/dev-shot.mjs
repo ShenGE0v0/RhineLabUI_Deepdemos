@@ -6,7 +6,7 @@
  * 相对文件名保存在项目旁的 RhineLabUI-screenshots。也可显式传入绝对路径。
  *
  * 例：
- *   node scripts/dev-shot.mjs http://127.0.0.1:5173/ shot.png "document.querySelector('#startup-button').click()" 9000
+ *   node scripts/dev-shot.mjs http://127.0.0.1:5173/ shot.png "document.querySelector('.entry-start').click()" 9000
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";

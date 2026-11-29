@@ -429,6 +429,10 @@ export class ModelVotesPanel {
     onComplete?: () => void,
   ) {
     this.stopDissolve();
+    if (typeof document !== "undefined" && document.hidden) {
+      onComplete?.();
+      return;
+    }
     this.dissolveMode = mode;
     this.dissolveDurationMs = Math.max(1, durationMs);
     this.dissolveOnComplete = onComplete ?? null;
@@ -464,16 +468,42 @@ export class ModelVotesPanel {
     this.rafId = requestAnimationFrame(this.stepDissolve);
   }
 
-  private beginExpandedDissolve() {
+  private releaseFocusBeforeInert() {
+    if (typeof document === "undefined") return;
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !this.root.contains(active)) return;
+    const stage = this.root.closest<HTMLElement>("#stage");
+    const hasModal = Boolean(stage?.querySelector(".terminal-modal"));
+    const threeScene = stage?.querySelector<HTMLElement>("#three-scene");
+    if (!hasModal && threeScene) {
+      threeScene.focus({ preventScroll: true });
+    } else {
+      active.blur();
+    }
+  }
+
+  private beginIntroDissolve(startCollapsed: boolean) {
     if (this.disposed || !this.visibleInArchive) return;
-    this.setPhase("expanded", true);
+    this.setPhase(startCollapsed ? "collapsed" : "expanded", true);
+    if (
+      !this.shouldAnimateIndicator() ||
+      (typeof document !== "undefined" && document.hidden)
+    ) {
+      this.syncIndicatorAfterReveal(false);
+      if (!startCollapsed) {
+        this.scheduleAutoCollapse(AUTO_COLLAPSE_MS);
+      }
+      return;
+    }
     if (this.activeId !== null) {
       this.activeIndicator.snapHidden();
     }
     this.startDissolve("reveal", INTRO_DISSOLVE_DURATION_MS, () => {
       this.syncIndicatorAfterReveal(this.shouldAnimateIndicator());
     });
-    this.scheduleAutoCollapse(INTRO_DISSOLVE_DURATION_MS + AUTO_COLLAPSE_MS);
+    if (!startCollapsed) {
+      this.scheduleAutoCollapse(INTRO_DISSOLVE_DURATION_MS + AUTO_COLLAPSE_MS);
+    }
   }
 
   private shouldAnimateIndicator(): boolean {
@@ -1031,15 +1061,26 @@ export class ModelVotesPanel {
     }
   }
 
+  private isPhoneLandscape(): boolean {
+    const stage = this.root.closest<HTMLElement>("#stage");
+    return (
+      stage?.dataset.layout === "phone" &&
+      stage?.dataset.orientation === "landscape"
+    );
+  }
+
   public startIntro(animated: boolean) {
     if (this.disposed || !this.visibleInArchive) return;
     this.clearAllTimers();
     this.stopDissolve();
     this.preloadIcons();
+    const startCollapsed = this.isPhoneLandscape();
 
-    if (!animated) {
-      this.setPhase("expanded", true);
-      this.scheduleAutoCollapse(AUTO_COLLAPSE_MS);
+    if (!animated || (typeof document !== "undefined" && document.hidden)) {
+      this.setPhase(startCollapsed ? "collapsed" : "expanded", true);
+      if (!startCollapsed) {
+        this.scheduleAutoCollapse(AUTO_COLLAPSE_MS);
+      }
       return;
     }
 
@@ -1047,7 +1088,7 @@ export class ModelVotesPanel {
     this.introDelayTimer = window.setTimeout(() => {
       this.introDelayTimer = 0;
       if (this.disposed || !this.visibleInArchive) return;
-      this.beginExpandedDissolve();
+      this.beginIntroDissolve(this.isPhoneLandscape());
     }, INTRO_DISSOLVE_DELAY_MS);
   }
 
@@ -1077,12 +1118,15 @@ export class ModelVotesPanel {
       this.clearCollapseTimer();
       this.setCountdownState("idle");
 
-      if (this.phase === "hidden" || !animated) {
+      const hiddenNow = typeof document !== "undefined" && document.hidden;
+      if (this.phase === "hidden" || !animated || hiddenNow) {
         this.stopDissolve();
+        this.releaseFocusBeforeInert();
         this.setPhase("hidden", true);
         return;
       }
 
+      this.releaseFocusBeforeInert();
       this.root.hidden = false;
       this.root.inert = true;
       this.activeIndicator.retract(
@@ -1099,7 +1143,7 @@ export class ModelVotesPanel {
 
     this.stopDissolve();
     this.setPhase("collapsed", true);
-    if (animated) {
+    if (animated && !(typeof document !== "undefined" && document.hidden)) {
       if (this.activeId !== null) {
         this.activeIndicator.snapHidden();
       }
@@ -1173,8 +1217,11 @@ export class ModelVotesPanel {
     if (this.introDelayTimer) {
       this.clearIntroTimers();
       if (this.visibleInArchive) {
-        this.setPhase("expanded", true);
-        this.scheduleAutoCollapse(AUTO_COLLAPSE_MS);
+        const startCollapsed = this.isPhoneLandscape();
+        this.setPhase(startCollapsed ? "collapsed" : "expanded", true);
+        if (!startCollapsed) {
+          this.scheduleAutoCollapse(AUTO_COLLAPSE_MS);
+        }
       }
     }
     this.activeIndicator.finish();

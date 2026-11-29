@@ -88,7 +88,7 @@ await window.rhine.loadData("/api/works", {
 | `en` | 否 | 生成模型名，默认 `"未标注"`（用于匹配 `public/assets/model-providers/*.svg` 图标） |
 | `category` | 否 | 所属分类 / 所在列，缺省归入首列或 `"默认分类"` |
 | `department` | 否 | 来源/平台，默认 `"未标注"` |
-| `date` | 否 | 刻录/收录日期（显示在抽出详情卡的元数据行），默认 `"0000-00-00"` |
+| `date` | 否 | 刻录/收录日期（显示在 3D 抽出详情卡元数据行、`#mobile-sheet-meta`、`#detail-access-meta` 与 TXT 导出），默认 `"0000-00-00"` |
 | `lead` | 否 | 作者名，默认 `"anonymous"` |
 | `clearance` | 否 | 类型标签，默认 `"WEB"` |
 | `abstract` | 否 | 简介，默认 `"暂无作品简介。"` |

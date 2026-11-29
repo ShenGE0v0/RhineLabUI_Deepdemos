@@ -430,94 +430,6 @@ button {
 .toast[data-dissolving="true"] .toast-text {
   will-change: transform, opacity, filter;
 }
-.loading {
-  position: absolute;
-  inset: 0;
-  background: #f3eee5;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  z-index: 50;
-  will-change: opacity;
-  transition: opacity 0.6s;
-}
-.loading.loaded {
-  opacity: 0;
-  pointer-events: none;
-}
-.loading-mark {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 44px;
-  text-align: center;
-  color: #171410;
-  user-select: none;
-}
-.loading-wordmark {
-  font-size: 40px;
-  font-weight: 700;
-  letter-spacing: 0.24em;
-  padding-left: 0.24em;
-  line-height: 1;
-}
-.loading-subtitle {
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.36em;
-  padding-left: 0.36em;
-  line-height: 1;
-  color: #7a7265;
-}
-.loading > span {
-  font-size: 11px;
-  letter-spacing: 2px;
-  color: #888277;
-}
-.loading > i {
-  width: 180px;
-  height: 1px;
-  background: #bab3a5;
-  position: relative;
-  margin-top: 20px;
-  overflow: hidden;
-}
-.loading > i:after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  width: 60px;
-  background: #414639;
-  animation: loading 1.3s ease-in-out infinite;
-}
-.error-state {
-  width: min(700px, calc(100% - 40px));
-  text-align: center;
-}
-.error-state strong {
-  font-size: 29px;
-}
-.error-state p {
-  font-size: 18px;
-  line-height: 2;
-  color: #7c7568;
-}
-.error-state button {
-  margin-top: 30px;
-  font-size: 16px;
-  border-bottom: 1px solid;
-  padding-bottom: 8px;
-}
-.error-state .error-detail {
-  margin-top: 4px;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #a79e8f;
-  word-break: break-word;
-}
-
 #stage[data-mode="archive"] > #pwa-update-notice {
   display: none !important;
 }
@@ -600,9 +512,7 @@ button {
   width: min(88%, 38rem);
   color: #171410;
 }
-/* Focus reveals the keyboard detail panel. Touch portrait screens show bar/sheet
-   entries instead, so they must not dim the scene to 0.15. */
-#stage:not([data-detail-panel="sheet"]):not([data-detail-panel="bar"]):has(.detail-access:focus-within) > .three-scene {
+#stage:not([data-detail-sheet="bar"]):not([data-detail-sheet="open"]):has(.detail-access:focus-within) > .three-scene {
   opacity: 0.15;
 }
 .detail-access button,
@@ -677,6 +587,13 @@ button {
 .clean-archive-cover[data-visible="true"] {
   opacity: 1;
 }
+.clean-archive-cover[data-visible="false"] {
+  visibility: hidden;
+}
+.clean-archive-cover:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
 .clean-archive-cover[data-visible="true"] .clean-cover-shell::before {
   opacity: 1;
 }
@@ -713,10 +630,15 @@ button {
   pointer-events: none;
   --archive-mist-rgb: 243, 238, 232;
 }
-.archive-atmosphere::before {
+.archive-atmosphere::before,
+.archive-atmosphere::after {
   content: "";
   position: absolute;
   inset: 0;
+  pointer-events: none;
+  transition: opacity 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.archive-atmosphere::before {
   opacity: 1;
   background:
     linear-gradient(180deg,
@@ -733,6 +655,23 @@ button {
       rgba(var(--archive-mist-rgb), 0.28) 55%,
       transparent),
     radial-gradient(ellipse 74% 66% at 36% 56%, transparent 50%, rgba(var(--archive-mist-rgb), 0.50) 98%);
+}
+.archive-atmosphere::after {
+  opacity: 0;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    transparent 42%,
+    rgba(var(--archive-mist-rgb), 0.78) 46%,
+    rgb(var(--archive-mist-rgb)) 49%,
+    rgb(var(--archive-mist-rgb)) 100%
+  );
+}
+.reduce-surfaces .archive-atmosphere::before,
+.reduce-surfaces .archive-atmosphere::after,
+.reduce-motion .archive-atmosphere::before,
+.reduce-motion .archive-atmosphere::after {
+  transition: none;
 }
 .model-votes {
   --stack-step: 38px;
@@ -1082,21 +1021,9 @@ button {
     transform: translateY(0) scale(1);
   }
 }
-@keyframes loading {
-  from {
-    transform: translateX(-60px);
-  }
-  to {
-    transform: translateX(180px);
-  }
-}
 .reduce-motion * {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
   transition-delay: 0s !important;
-}
-.reduce-motion .loading > i:after {
-  animation: none;
-  width: 100%;
 }

@@ -17,10 +17,11 @@
 | `en` | 是 | 生成模型名（显示于卡面左上第二行，并用于匹配 `public/assets/model-providers/` 厂商图标） |
 | `department` | 是 | 来源／平台标注（如 `DSH`、`未标注`） |
 | `category` | 是 | 所属分类（须与 `categories` 中的五个名称之一完全一致） |
-| `date` | 是 | 收录／刻录日期（推荐 `YYYY-MM-DD` 格式，卡面右上角显示为 `刻录时间：YYYY-MM-DD` 并由 `src/code39.ts` 绘成 Code 39 条码） |
+| `date` | 是 | 收录／刻录日期（推荐 `YYYY-MM-DD` 格式，显示在 3D 抽出详情卡元数据行、`#detail-access-meta`、`#mobile-sheet-meta` 及 TXT 导出中） |
 | `lead` | 是 | 原作作者名 |
 | `clearance` | 是 | 作品类型（如 `WEB`） |
 | `abstract` | 是 | 作品简介 |
+| `prompt` | 否 | 原始第一轮提示词；缺省时各详情区显示「暂无首轮提示词」并隐藏复制按钮 |
 | `findings` | 是 | 补充说明字符串数组（至少包含一条非空文本） |
 | `source` | 是 | DeepDemos 作品原页完整 HTTP 或 HTTPS 链接 |
 | `cover` | 否 | 作品封面图路径（当前 40 份已同步至 `public/assets/covers/` 同源托管，如 `assets/covers/X-001.webp`；支持相对路径或支持 CORS 的 URL，加载后裁切铺入卡面中部展示框） |
@@ -35,13 +36,13 @@
 1. 编辑 `content/archives.json` 中对应档案的字段。若修改分类名称，需同步更新 `categories`、`columns` 与对应档案的 `category`。
 2. 执行 `npm run export:archives`，校验 JSON 约束并重新生成 `public/archives/DEEPDEMOS-X-001.txt` 至 `DEEPDEMOS-X-040.txt`。若校验失败，脚本会拒绝写入任何文件。
 3. 执行 `npm run check:content` 核验字段约束与 TXT 导出一致性，随后运行 `npm run build` 验证完整构建。
-4. 在 `npm run dev` 中实机查看卡面标题、模型图标、封面加载、刻录条码、`/` 检索与 TXT 导出结果。
+4. 在 `npm run dev` 中实机查看卡面标题、模型图标、封面加载、右上角 3D 模切贴纸、`/` 检索、详情卡／竖屏详情页与 TXT 导出结果。
 
 `npm run dev` 和 `npm run build` 启动前均会自动执行 `export-records.mjs`。开发服务器运行期间修改 `archives.json` 会即时刷新页面内容，但更新磁盘 TXT 需手动执行 `npm run export:archives` 或重启开发服务器。
 
 ## 结构红线
 
-- 五列、每列八份的结构与三维循环阵列及布局强绑定，`scripts/archive-content.mjs` 会拒绝增减档案或更改分类数量。
+- 内置演示数据的五列、每列八份结构与三维循环阵列及默认布局校验强绑定，`scripts/archive-content.mjs` 会拒绝增减内置档案或更改分类数量（运行时通过外部接口注入的动态数据支持任意列数与条数）。
 - 请勿通过交换数组位置或重编号改变已有档案顺序，以免用户本地保存的收藏编号指向错误作品。
 
 内容与数据分离方案最初源自 [@Tomahawkd 的 PR #3](https://github.com/LBEILC/RhineLabUI/pull/3)。

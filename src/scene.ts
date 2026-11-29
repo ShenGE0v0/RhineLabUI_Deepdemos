@@ -1918,12 +1918,16 @@ export class ArchiveScene {
     this.bindPointer();
   }
   async load(assetUrl = publicAsset("assets/archive-cassette.glb")) {
+    // The label mark and the model download share one wait: decoding the tiny
+    // SVG before the multi-hundred-KB GLB used to be pure added latency.
     this.labelMark.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(labelMarkSvg)}`;
-    // A failed decode leaves the mark out of the label; the archive still loads.
-    await this.labelMark
-      .decode()
-      .catch((error) => console.warn("[label] mark decode failed", error));
-    const gltf = await loadGltfWithRetry(assetUrl);
+    const [, gltf] = await Promise.all([
+      // A failed decode leaves the mark out of the label; the archive still loads.
+      this.labelMark
+        .decode()
+        .catch((error) => console.warn("[label] mark decode failed", error)),
+      loadGltfWithRetry(assetUrl),
+    ]);
     gltf.scene.updateMatrixWorld(true);
     const normalized = normalizeArchiveScene(gltf.scene);
     const meshes: THREE.Mesh[] = [];
@@ -3338,7 +3342,10 @@ void main() {`,
 
   private usePortraitDetailSheet(): boolean {
     const stage = this.container.closest<HTMLElement>("[data-layout]");
-    return stage?.dataset.layout === "portrait" && stage?.dataset.touch === "true";
+    return (
+      stage?.dataset.orientation === "portrait" &&
+      stage?.dataset.touch === "true"
+    );
   }
 
   /** Solve a 3/4-front hero close-up pose at constant telephoto FOV. */
@@ -3395,7 +3402,8 @@ void main() {`,
       .applyQuaternion(targetQuaternion)
       .normalize();
     const aspect = Math.max(0.01, basis.aspect);
-    const shortLandscape = aspect >= 1.2 && basis.height < 520;
+    const shortLandscape = aspect >= 1.2 && basis.height < 540;
+    const isPhonePortrait = basis.portraitSheet && aspect < 0.62;
     const portraitBlend = THREE.MathUtils.smoothstep(aspect, 0.9, 1.45);
     const expandedCenterX = THREE.MathUtils.lerp(
       DETAIL_FRAME_CENTER_X,
@@ -3408,19 +3416,33 @@ void main() {`,
       portraitBlend,
     );
     const frameCenterY = basis.portraitSheet
-      ? THREE.MathUtils.lerp(0.45, 0.3, basis.drawer)
+      ? THREE.MathUtils.lerp(
+          0.44,
+          isPhonePortrait ? 0.25 : 0.245,
+          basis.drawer,
+        )
       : DETAIL_FRAME_CENTER_Y;
     const targetX = frameCenterX * 2 - 1;
     const targetY = 1 - frameCenterY * 2;
     const frameHeight = basis.portraitSheet
-      ? THREE.MathUtils.lerp(DETAIL_FRAME_HEIGHT, 0.44, basis.drawer)
+      ? THREE.MathUtils.lerp(
+          DETAIL_FRAME_HEIGHT,
+          isPhonePortrait ? 0.35 : 0.34,
+          basis.drawer,
+        )
       : shortLandscape
-        ? 0.84
+        ? 0.86
         : DETAIL_FRAME_HEIGHT;
-    const edgeSafe =
-      aspect < 1.05 || shortLandscape ? 0.05 : DETAIL_FRAME_EDGE_SAFE;
-    const maxWidth =
-      aspect < 1.05 || shortLandscape ? 0.9 : DETAIL_FRAME_ABSOLUTE_MAX_WIDTH;
+    const edgeSafe = shortLandscape
+      ? 0.04
+      : aspect < 1.05
+        ? 0.05
+        : DETAIL_FRAME_EDGE_SAFE;
+    const maxWidth = shortLandscape
+      ? 0.92
+      : aspect < 1.05
+        ? 0.9
+        : DETAIL_FRAME_ABSOLUTE_MAX_WIDTH;
     const targetHeight = frameHeight * 2;
     const edgeSafeFrameWidth =
       Math.min(frameCenterX, 1 - frameCenterX) * 2 - edgeSafe * 2;
@@ -6453,9 +6475,6 @@ void main() {`,
         this.container.clientWidth,
         this.container.clientHeight,
         span,
-        0,
-        this.container.closest<HTMLElement>("[data-layout]")?.dataset.layout ===
-          "compact",
       );
       const right = new THREE.Vector3()
         .crossVectors(new THREE.Vector3(0, 1, 0), viewDirection)

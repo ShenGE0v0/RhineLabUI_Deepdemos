@@ -16,6 +16,26 @@ const browser = await chromium.launch({
 const report = { channel, version: browser.version(), checks: [] };
 
 try {
+  for (const [failedScript, buttonSelector] of [
+    [/\/(?:src\/startup-shell\.ts|assets\/index-[^/]+\.js)$/, '#loading .entry-start'],
+    [/\/(?:src\/main\.ts|assets\/main-[^/]+\.js)$/, '#loading .error-state button'],
+  ]) {
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    try {
+      const page = await context.newPage();
+      await page.route(url => failedScript.test(url.pathname), route => route.abort());
+      await page.goto(process.env.REVIEW_URL || 'http://127.0.0.1:5190/');
+      const reconnect = page.locator(`${buttonSelector}:enabled`);
+      await reconnect.waitFor();
+      assert.match(await reconnect.textContent(), /重新连接|RECONNECT/);
+      assert.match(await page.locator('#loading').textContent(), /CONNECTION INTERRUPTED/);
+      assert.equal(await page.locator('#loading > i').isVisible(), false);
+      assert.equal(await reconnect.evaluate(button => document.activeElement === button), true);
+    } finally {
+      await context.close();
+    }
+  }
+
   for (const browserMotion of ['no-preference', 'reduce']) {
     const reduced = browserMotion === 'reduce';
     const context = await browser.newContext({
@@ -65,8 +85,34 @@ try {
       }
     });
     try {
-      await page.goto(process.env.REVIEW_URL || 'http://127.0.0.1:5190/');
-      await page.locator('.entry-start:enabled').press('Enter', { timeout: 30000 });
+      let releaseScripts;
+      let initialLoading;
+      if (!reduced) {
+        const scriptsReady = new Promise(resolve => { releaseScripts = resolve; });
+        await page.route('**/*', async route => {
+          if (route.request().resourceType() === 'script') await scriptsReady;
+          await route.continue();
+        });
+      }
+      try {
+        await page.goto(process.env.REVIEW_URL || 'http://127.0.0.1:5190/', { waitUntil: 'commit' });
+        if (releaseScripts) {
+          await page.locator('#loading .loading-wordmark').waitFor({ timeout: 5000 });
+          await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length > 0, null, { timeout: 5000 });
+          assert.equal(await page.locator('.entry-start').isDisabled(), true);
+          assert.equal(await page.evaluate(() => typeof window.rhine), 'undefined');
+          initialLoading = await page.locator('#loading').elementHandle();
+        }
+      } finally {
+        releaseScripts?.();
+      }
+      const startButton = page.locator('.entry-start:enabled');
+      if (initialLoading) {
+        await startButton.waitFor({ timeout: 30000 });
+        assert.ok(await page.locator('#loading').evaluate((loading, initial) => loading === initial, initialLoading));
+        await initialLoading.dispose();
+      }
+      await startButton.press('Enter', { timeout: 30000 });
 
       if (!reduced) {
         const early = await page.waitForFunction(() => {

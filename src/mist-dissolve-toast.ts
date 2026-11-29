@@ -144,7 +144,7 @@ export class MistDissolveToast {
     this.root.classList.add("visible");
     this.root.dataset.visibility = "visible";
 
-    if (!animated) {
+    if (!animated || document.hidden) {
       this.mode = "visible";
       this.root.dataset.dissolving = "false";
       this.scheduleHide(false);
@@ -167,7 +167,7 @@ export class MistDissolveToast {
     this.hideTimer = undefined;
     if (this.mode === "hidden") return;
 
-    if (!animated) {
+    if (!animated || document.hidden) {
       this.finishHidden();
       return;
     }
