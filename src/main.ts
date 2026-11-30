@@ -1,4 +1,5 @@
 import { escapeHtml } from "./html";
+import { isDirectCoverUrl, sanitizeCoverUrl, sanitizeHttpUrl } from "./url.ts";
 import {
   normalizeQuality,
   superPerformanceQuality,
@@ -295,14 +296,25 @@ const storedPrefs = readLocal<
     superPerformance: boolean;
     motion: StoredMotion;
     motionPreset: MotionPreset;
+    motionCustom: boolean;
   }>
 >("rhine-settings", {});
+const hasCustomMotionPrefs =
+  storedPrefs.motionCustom === true ||
+  (storedPrefs.motionCustom === undefined &&
+    (storedPrefs.reduced !== undefined ||
+      (storedPrefs.motion !== undefined &&
+        motionPresetFor(createMotionPreferences(storedPrefs.motion, undefined)) ===
+          "custom")));
+const reducedMotionQuery =
+  typeof matchMedia === "function"
+    ? matchMedia("(prefers-reduced-motion: reduce)")
+    : null;
 const initialMotion = createMotionPreferences(
-  storedPrefs.motion,
-  storedPrefs.reduced ??
-    (storedPrefs.motion === undefined
-      ? matchMedia("(prefers-reduced-motion: reduce)").matches
-      : undefined),
+  hasCustomMotionPrefs ? storedPrefs.motion : undefined,
+  hasCustomMotionPrefs
+    ? storedPrefs.reduced
+    : (reducedMotionQuery?.matches ?? false),
 );
 const initialMotionPreset = motionPresetFor(initialMotion);
 const prefs = {
@@ -414,22 +426,14 @@ const stopModelVotesSync = subscribeModelVotes((entries) => {
 });
 const cardPhotoOverrides = new Map<number, string | null>();
 function sanitizeManualCover(src: unknown): string | null {
-  if (typeof src !== "string") return null;
-  const trimmed = src.trim();
-  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return null;
-  if (/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed)) {
-    return /^(https?:|data:image\/|blob:)/i.test(trimmed) ? trimmed : null;
-  }
-  return trimmed;
+  return sanitizeCoverUrl(src) ?? null;
 }
 function resolveCleanCoverUrl(index: number): string | null {
   const raw = cardPhotoOverrides.has(index)
     ? (cardPhotoOverrides.get(index) ?? null)
     : resolveRecordCover(records[index], index);
   if (!raw) return null;
-  return /^(https?:|data:image\/|blob:)/i.test(raw) || raw.startsWith("/")
-    ? raw
-    : assetUrl(raw);
+  return isDirectCoverUrl(raw) ? raw : assetUrl(raw);
 }
 function syncCleanCover(
   animated = motionActive("surfaceTransitions") && mode === "archive",
@@ -472,8 +476,7 @@ function superPerformanceEnabled() {
 function effectiveRenderQuality() {
   return superPerformanceEnabled() ? superPerformanceQuality : prefs.rendering;
 }
-function savePrefs() {
-  writeLocal("rhine-settings", prefs);
+function applyMotionPrefs() {
   if (!motionActive("rollingText")) {
     cleanTitle.finish();
   }
@@ -488,8 +491,6 @@ function savePrefs() {
     mobileSheetBarDissolve.finish();
   }
   scene?.setMotion(prefs.motion);
-  scene?.setSuperPerformance(superPerformanceEnabled());
-  scene?.setQuality(effectiveRenderQuality());
   const reducedMotion = motionIsReduced();
   $("#stage").classList.toggle("reduce-motion", reducedMotion);
   loading.classList.toggle("reduce-motion", reducedMotion);
@@ -497,6 +498,19 @@ function savePrefs() {
     "reduce-surfaces",
     !motionActive("surfaceTransitions"),
   );
+}
+const onSystemMotionChange = (event: MediaQueryListEvent) => {
+  if (hasCustomMotionPrefs) return;
+  prefs.motion = createMotionPreferences(undefined, event.matches);
+  prefs.motionPreset = motionPresetFor(prefs.motion);
+  applyMotionPrefs();
+};
+reducedMotionQuery?.addEventListener?.("change", onSystemMotionChange);
+function savePrefs() {
+  writeLocal("rhine-settings", { ...prefs, motionCustom: hasCustomMotionPrefs });
+  applyMotionPrefs();
+  scene?.setSuperPerformance(superPerformanceEnabled());
+  scene?.setQuality(effectiveRenderQuality());
 }
 let previousLayout = "";
 let previousOrientTouch = "";
@@ -662,7 +676,7 @@ function syncMobileChrome(animated = motionActive("surfaceTransitions")) {
 }
 
 function populateMobileSheetBar(record: (typeof records)[number]) {
-  const source = /^https?:/i.test(record.source) ? record.source : "";
+  const source = sanitizeHttpUrl(record.source);
   mobileSheetBarSource.hidden = !source;
   mobileSheetBarSep.hidden = !source;
   if (source) mobileSheetBarSource.href = source;
@@ -671,7 +685,7 @@ function populateMobileSheetBar(record: (typeof records)[number]) {
 }
 
 function populateMobileSheetBody(record: (typeof records)[number]) {
-  const source = /^https?:/i.test(record.source) ? record.source : "";
+  const source = sanitizeHttpUrl(record.source);
   const prompt = resolveRecordPrompt(record);
   if (
     (!prompt && document.activeElement === mobileSheetCopy) ||
@@ -963,7 +977,7 @@ function syncDetailAccess() {
   $("#detail-access-description").textContent = record.abstract;
   $("#detail-access-prompt").textContent = prompt || "暂无首轮提示词。";
   $("#detail-access-findings").textContent = record.findings.join("\n");
-  const source = /^https?:/i.test(record.source) ? record.source : "";
+  const source = sanitizeHttpUrl(record.source);
   if (
     (!prompt && document.activeElement === detailAccessCopy) ||
     (!source && document.activeElement === detailAccessSource)
@@ -1116,7 +1130,7 @@ function renderModal() {
   if (!modal || modalClosing) return;
   modalTransition?.dispose();
   $("#modal-root").innerHTML =
-    `<div class="modal-backdrop"><section class="terminal-modal" role="dialog" aria-modal="true" aria-label="档案检索"><div class="modal-top"><span>DEEPDEMOS / ARCHIVE DIRECTORY</span><button data-action="close-modal" aria-label="关闭窗口">CLOSE <span>×</span></button></div><h2>ARCHIVE INDEX<small>作品检索</small></h2><div class="search-field"><span>⌕</span><input id="archive-search" type="search" autocomplete="off" placeholder="输入作品编号、名称或模型" aria-label="检索档案"/><span class="key">ESC</span></div><div class="category-filters">${categories.map((c, i) => `<button data-filter="${escapeHtml(c)}" class="${i === 0 ? "active" : ""}">${escapeHtml(c)}</button>`).join("")}</div><div class="result-header"><span>FILE / 作品</span><span>PLATFORM / 平台</span><span>ACCESS</span></div><div id="search-results" class="search-results"></div><div class="modal-bottom"><span id="result-count"></span><span>DEMO ARCHIVE <i>●</i> CONNECTED</span></div></section></div>`;
+    `<div class="modal-backdrop"><section class="terminal-modal" role="dialog" aria-modal="true" aria-label="档案检索"><div class="modal-top"><span>DEEPDEMOS / ARCHIVE DIRECTORY</span><button data-action="close-modal" aria-label="关闭窗口">CLOSE <span>×</span></button></div><h2>ARCHIVE INDEX<small>作品检索</small></h2><div class="search-field"><span>⌕</span><input id="archive-search" type="search" autocomplete="off" placeholder="输入作品编号、名称或模型" aria-label="检索档案"/><span class="key">ESC</span></div><div class="category-filters">${categories.map((c, i) => `<button data-filter="${escapeHtml(c)}" class="${i === 0 ? "active" : ""}">${escapeHtml(c)}</button>`).join("")}</div><div class="result-header"><span>FILE / 作品</span><span>PLATFORM / 平台</span><span>ACCESS</span></div><div id="search-results" class="search-results"></div><div class="modal-bottom"><span id="result-count" role="status" aria-live="polite" aria-atomic="true"></span><span>DEMO ARCHIVE <i>●</i> CONNECTED</span></div></section></div>`;
   const backdrop = $(".modal-backdrop");
   backdrop.hidden = true;
   modalTransition = new MistModalTransition(backdrop, $(".terminal-modal"));
@@ -1314,49 +1328,56 @@ function frameInterval() {
   if (!focused && !document.hidden) {
     return 1000 / Math.min(cap, 20);
   }
-  const settled = !document.hidden && (scene?.isIdle ?? false);
+  const settled =
+    !document.hidden && ((scene?.isIdle ?? false) || (scene?.isSettled ?? false));
   return 1000 / (settled ? Math.min(cap, 15) : cap);
 }
 const sceneEl = $("#three-scene");
+let lastFrameError = "";
 function frame(ms: number) {
-  if (document.hidden) {
-    requestAnimationFrame(frame);
-    return;
-  }
-  const interval = frameInterval();
-  const elapsed = ms - lastRenderedAt;
-  const tolerance = 1.5;
-  if (elapsed < interval - tolerance) {
-    requestAnimationFrame(frame);
-    return;
-  }
-  // Retain the fractional interval so the tolerance absorbs jitter without
-  // letting a faster display render every frame above the selected cap.
-  lastRenderedAt = interval > 0 && Number.isFinite(elapsed)
-    ? lastRenderedAt + Math.max(1, Math.floor((elapsed + tolerance) / interval)) * interval
-    : ms;
-  const time = ms / 1000;
-  scene?.update(time);
-  if (
-    scene &&
-    mode === "detail" &&
-    pendingDetailFocus &&
-    scene.detailVisibility >= 0.1 &&
-    !modal
-  ) {
-    if (!sceneEl.closest("[inert]")) {
-      sceneEl.focus({ preventScroll: true });
-      if (document.activeElement === sceneEl) pendingDetailFocus = false;
+  try {
+    if (document.hidden) return;
+    const interval = frameInterval();
+    const elapsed = ms - lastRenderedAt;
+    const tolerance = 1.5;
+    if (elapsed < interval - tolerance) return;
+    // Retain the fractional interval so the tolerance absorbs jitter without
+    // letting a faster display render every frame above the selected cap.
+    lastRenderedAt = interval > 0 && Number.isFinite(elapsed)
+      ? lastRenderedAt + Math.max(1, Math.floor((elapsed + tolerance) / interval)) * interval
+      : ms;
+    const time = ms / 1000;
+    scene?.update(time);
+    lastFrameError = "";
+    if (
+      scene &&
+      mode === "detail" &&
+      pendingDetailFocus &&
+      scene.detailVisibility >= 0.1 &&
+      !modal
+    ) {
+      if (!sceneEl.closest("[inert]")) {
+        sceneEl.focus({ preventScroll: true });
+        if (document.activeElement === sceneEl) pendingDetailFocus = false;
+      }
     }
+    frameCount++;
+    if (ms - frameStart > 1000) {
+      fps = (frameCount * 1000) / (ms - frameStart);
+      frameStart = ms;
+      frameCount = 0;
+      sceneEl.dataset.fps = String(Math.round(fps));
+    }
+  } catch (error) {
+    const key =
+      error instanceof Error ? `${error.name}:${error.message}` : String(error);
+    if (key !== lastFrameError) {
+      lastFrameError = key;
+      console.error("[archive] 渲染帧更新异常，已保持循环继续运行。", error);
+    }
+  } finally {
+    requestAnimationFrame(frame);
   }
-  frameCount++;
-  if (ms - frameStart > 1000) {
-    fps = (frameCount * 1000) / (ms - frameStart);
-    frameStart = ms;
-    frameCount = 0;
-    sceneEl.dataset.fps = String(Math.round(fps));
-  }
-  requestAnimationFrame(frame);
 }
 function bindScene(scene: ArchiveScene) {
   scene.select(selected);
@@ -1734,6 +1755,7 @@ declare global {
 window.rhine = rhine;
 if (import.meta.hot)
   import.meta.hot.dispose(() => {
+    reducedMotionQuery?.removeEventListener?.("change", onSystemMotionChange);
     coverStateObserver.disconnect();
     clearMobileSheetCopyFeedback();
     stopDataSync();

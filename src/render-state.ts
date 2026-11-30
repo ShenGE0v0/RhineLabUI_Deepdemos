@@ -22,4 +22,5 @@ export class RenderState {
     return changed;
   }
   invalidate() { this.changed = true; }
+  get isDirty() { return this.changed; }
 }

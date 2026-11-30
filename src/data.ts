@@ -1,6 +1,7 @@
 import content from "../content/archives.json" with { type: "json" };
 import { modelProvider, type ModelProvider } from "./model-provider.ts";
 import type { ModelVotePayload } from "./model-votes-data.ts";
+import { sanitizeCoverUrl, sanitizeHttpUrl } from "./url.ts";
 
 export interface ArchiveModelSortTarget {
   id: string;
@@ -115,28 +116,6 @@ function cleanText(value: unknown, fallback = ""): string {
     : fallback;
 }
 
-function sanitizeHttpUrl(value: unknown): string {
-  if (typeof value !== "string" || !value.trim()) return "";
-  try {
-    const parsed = new URL(value.trim());
-    return parsed.protocol === "http:" || parsed.protocol === "https:"
-      ? parsed.href
-      : "";
-  } catch {
-    return "";
-  }
-}
-
-function sanitizeCover(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  if (!trimmed) return undefined;
-  if (/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed)) {
-    return /^(https?:|data:image\/|blob:)/i.test(trimmed) ? trimmed : undefined;
-  }
-  return trimmed;
-}
-
 function sanitizeStats(value: unknown): ArchiveCardStats | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
@@ -202,7 +181,7 @@ function normalizeRecord(
     ...(prompt ? { prompt } : {}),
     findings,
     source: sanitizeHttpUrl(input.source),
-    cover: sanitizeCover(input.cover),
+    cover: sanitizeCoverUrl(input.cover),
     stats: sanitizeStats(input.stats),
   };
 }
@@ -375,18 +354,6 @@ function emitDataChange(event: ArchiveDataChangeEvent) {
       console.error("[archive] 数据变更监听器执行失败。", error);
     }
   }
-}
-
-export function getDefaultDemoDataset(): ArchiveDatasetInput {
-  return {
-    columns: [...(defaultDataset.columns ?? [])],
-    categories: [...(defaultDataset.categories ?? [])],
-    records: defaultDataset.records.map((record) => ({
-      ...record,
-      findings: record.findings ? [...record.findings] : undefined,
-      stats: record.stats ? { ...record.stats } : undefined,
-    })),
-  };
 }
 
 export function setArchiveDataset(
@@ -605,7 +572,7 @@ export function resolveRecordCover(
     : datasetCoverResolver;
   if (!activeCoverResolver) return record.cover;
   try {
-    return sanitizeCover(activeCoverResolver(record.cover, record, index)) ?? null;
+    return sanitizeCoverUrl(activeCoverResolver(record.cover, record, index)) ?? null;
   } catch (error) {
     console.warn("[archive] coverResolver 执行失败，回退原始封面地址。", error);
     return record.cover;

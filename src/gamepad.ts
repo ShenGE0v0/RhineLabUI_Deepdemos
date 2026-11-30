@@ -103,31 +103,6 @@ let frame = 0;
 let running = false;
 let waitForRelease = false;
 
-export type InputDevice = "keyboard" | "gamepad";
-
-let device: InputDevice = "keyboard";
-const deviceListeners = new Set<(device: InputDevice) => void>();
-
-function setDevice(next: InputDevice): void {
-  if (device === next) return;
-  device = next;
-  for (const listener of deviceListeners) listener(next);
-}
-
-export function inputDevice(): InputDevice {
-  return device;
-}
-
-export function onInputDevice(
-  listener: (device: InputDevice) => void,
-): () => void {
-  deviceListeners.add(listener);
-  listener(device);
-  return () => {
-    deviceListeners.delete(listener);
-  };
-}
-
 function poll(): void {
   frame = requestAnimationFrame(poll);
   if (document.hidden || !document.hasFocus()) {
@@ -139,7 +114,6 @@ function poll(): void {
   }
   const pad = currentPad();
   if (!pad) {
-    setDevice("keyboard");
     held.clear();
     firstAt.clear();
     lastDispatched.clear();
@@ -153,7 +127,6 @@ function poll(): void {
     return;
   }
   const now = performance.now();
-  if (pressed.size > 0) setDevice("gamepad");
 
   for (const key of [...held]) {
     if (!pressed.has(key)) {
@@ -191,19 +164,6 @@ export function enableGamepad(): void {
   if (enabled) return;
   enabled = true;
   if (typeof navigator === "undefined" || !("getGamepads" in navigator)) return;
-  window.addEventListener(
-    "keydown",
-    (event) => {
-      if (event.isTrusted) setDevice("keyboard");
-    },
-    {
-      capture: true,
-      passive: true,
-    },
-  );
-  window.addEventListener("pointerdown", () => setDevice("keyboard"), {
-    passive: true,
-  });
   start();
   window.addEventListener("gamepadconnected", () => {
     start();

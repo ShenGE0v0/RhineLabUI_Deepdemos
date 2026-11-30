@@ -17,10 +17,19 @@ import { createServer } from "node:net";
 import os from "node:os";
 import { join } from "node:path";
 
-const CHROME =
-  process.env.CHROME_PATH ||
-  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
-const url = process.env.REVIEW_URL || "http://127.0.0.1:5190/?scene=detail";
+const CHROME_CANDIDATES = [
+  process.env.CHROME_PATH,
+  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+].filter(Boolean);
+const CHROME = CHROME_CANDIDATES.find((candidate) => existsSync(candidate)) ?? CHROME_CANDIDATES[0];
+const rawUrl = new URL(process.env.REVIEW_URL || "http://127.0.0.1:5190/?scene=detail");
+if (!rawUrl.searchParams.has("scene")) rawUrl.searchParams.set("scene", "detail");
+const url = rawUrl.href;
 const RECOVER_TIMEOUT_MS = 12000;
 const CDP_TIMEOUT_MS = 20000;
 

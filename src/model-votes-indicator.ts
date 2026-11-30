@@ -1,3 +1,5 @@
+import { clamp01 } from "./mist-etch-dissolve.ts";
+
 export const INDICATOR_IDLE_MS = 3500;
 
 const DOT_SIZE = 2.5;
@@ -40,10 +42,6 @@ export interface IndicatorRect {
 export interface ModelVotesActiveIndicatorOptions {
   el: HTMLElement;
   idleMs?: number;
-}
-
-function clamp01(value: number): number {
-  return !(value > 0) ? 0 : value >= 1 ? 1 : value;
 }
 
 function easeOutQuart(t: number): number {

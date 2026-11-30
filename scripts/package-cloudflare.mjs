@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, readdir, stat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, readdir, rm, stat } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 
 // Package only the public application, using the same release list as the PWA.
@@ -6,8 +6,10 @@ import { dirname, resolve, sep } from 'node:path';
 const source = resolve('dist');
 const metadata = JSON.parse(await readFile(resolve(source, 'pwa-build.json'), 'utf8'));
 if (!/^[a-f0-9]{16}$/.test(metadata.version)) throw Error('Invalid PWA release version.');
-// Pages Git builds need a stable output path; each hosted build starts clean.
-const output = resolve('release/cloudflare', process.env.CF_PAGES === '1' ? 'site' : metadata.version);
+// Pages Git builds need a stable output path; clear it so repeated runs never leave stale hashed files.
+const isCfPages = process.env.CF_PAGES === '1';
+const output = resolve('release/cloudflare', isCfPages ? 'site' : metadata.version);
+if (isCfPages) await rm(output, { recursive: true, force: true });
 const files = [...new Set([...metadata.files, 'sw.js', 'pwa-build.json', 'update.html', 'update.js'])].sort();
 const entries = [];
 for (const path of files) {
@@ -29,7 +31,11 @@ for (const { path, bytes } of entries) {
   await mkdir(dirname(target), { recursive: true });
   await writeFile(target, bytes);
 }
-const immutable = files.filter(path => /^assets\/archive-cassette\.[a-f0-9]{16}\.glb$/.test(path));
+const immutable = files.filter(
+  path =>
+    /^assets\/archive-cassette\.[a-f0-9]{16}\.glb$/.test(path) ||
+    /^assets\/.+-[a-zA-Z0-9_-]{8}\.(js|css)$/.test(path),
+);
 const headers = [
   '/fonts/misans-webfont-4.3.1/*\n  Cache-Control: public, max-age=31536000, immutable',
   ...immutable.map(path => `/${path}\n  Cache-Control: public, max-age=31536000, immutable`),

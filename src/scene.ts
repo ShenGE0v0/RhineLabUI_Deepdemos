@@ -8,6 +8,12 @@ import { InstanceUpdates } from "./instance-updates";
 import { RenderState } from "./render-state";
 import { SharedDepthBokeh } from "./shared-depth";
 import { disposeThreeTree } from "./three-resources";
+import {
+  isDirectCoverUrl,
+  isHttpUrl,
+  sanitizeCoverUrl,
+  sanitizeHttpUrl,
+} from "./url.ts";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { createArchiveLighting, type LightingLook } from "./archive-lighting";
 import {
@@ -313,6 +319,11 @@ function stickerCornerAt(localX: number, localY: number): number {
 
 /** The reference is a single warm ivory family; structure is separated by
  *  value and soft shadow instead of a contrasting mint outline. */
+const ARCHIVE_CANVAS_ARIA_LABEL =
+  "三维研究档案阵列，点击选择，左右拖动切列，上下拖动或滚轮切换列内档案";
+const DETAIL_CANVAS_ARIA_LABEL =
+  "当前档案三维特写，拖动旋转卡匣，按 Tab 查看详情文本，按 Esc 返回阵列";
+
 const WARM = {
   field: "#f3eee5",
   floor: "#e8ddd2",
@@ -1112,6 +1123,7 @@ export class ArchiveScene {
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
+    this.setContextLostNotice(false);
     this.loaded = false;
   }
   private superPerformance = false;
@@ -1733,6 +1745,9 @@ export class ArchiveScene {
   private overviewCameraReady = false;
   private cameraInitialized = false;
   private disposed = false;
+  private contextLost = false;
+  private contextLostNotice: HTMLElement | null = null;
+  private consecutiveReusedFrames = 0;
   private lastRenderedFocusDepth?: number;
   private readonly modelBounds = new THREE.Box3();
   private outgoing: {
@@ -2062,12 +2077,25 @@ export class ArchiveScene {
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.domElement.setAttribute(
       "aria-label",
-      "三维研究档案阵列，点击选择，左右拖动切列，上下拖动或滚轮切换列内档案",
+      ARCHIVE_CANVAS_ARIA_LABEL,
     );
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.addEventListener(
+      "webglcontextlost",
+      (event) => {
+        event.preventDefault();
+        this.contextLost = true;
+        this.consecutiveReusedFrames = 0;
+        this.setContextLostNotice(true);
+      },
+      { signal: this.inputEvents.signal },
+    );
+    this.renderer.domElement.addEventListener(
       "webglcontextrestored",
       () => {
+        this.contextLost = false;
+        this.consecutiveReusedFrames = 0;
+        this.setContextLostNotice(false);
         this.renderState.invalidate();
         this.shadowState.invalidate();
         this.shadowStale = false;
@@ -3362,8 +3390,8 @@ void main() {`,
       return;
     }
     if (hit === "card-open-source" || hit === "cover") {
-      const source = record?.source;
-      if (source && /^https?:/i.test(source)) {
+      const source = sanitizeHttpUrl(record?.source);
+      if (source) {
         window.open(source, "_blank", "noopener,noreferrer");
       }
     }
@@ -3804,6 +3832,13 @@ void main() {`,
   setMode(mode: "archive" | "detail") {
     this.cancelPointer();
     this.setHover(null);
+    this.consecutiveReusedFrames = 0;
+    this.renderer.domElement.setAttribute(
+      "aria-label",
+      mode === "detail"
+        ? DETAIL_CANVAS_ARIA_LABEL
+        : ARCHIVE_CANVAS_ARIA_LABEL,
+    );
     if (mode === "detail") {
       if (!this.fixedDetailCameraHeld) {
         this.detailCameraMove = { value: 0, velocity: 0 };
@@ -3863,6 +3898,7 @@ void main() {`,
     this.setMotion(value ? reducedMotion() : fullMotion());
   }
   setMotion(value: MotionPreferences) {
+    this.consecutiveReusedFrames = 0;
     if (
       (!value.pointerParallax || !value.dragMomentum) &&
       (this.motion.pointerParallax || this.motion.dragMomentum)
@@ -3909,6 +3945,7 @@ void main() {`,
     this.motion = { ...value };
   }
   setQuality(value: RenderQuality | boolean) {
+    this.consecutiveReusedFrames = 0;
     const quality =
       typeof value === "boolean"
         ? normalizeQuality(undefined, value)
@@ -4051,6 +4088,7 @@ void main() {`,
     if (!this.navigatingDrag) this.cancelPointer();
     this.setHover(null);
     this.lastInteraction = this.clock;
+    this.consecutiveReusedFrames = 0;
     const indexChanged = index !== this.selectedIndex;
     this.selectedIndex = index;
     const next = fileLocation(index).slot;
@@ -4689,9 +4727,9 @@ void main() {`,
     refreshBadge = true,
   ) {
     const target = Math.max(0, Math.min(records.length - 1, Math.floor(index)));
-    const token = ++this.cardPhotoSeq;
-    this.cardPhotoTokens.set(target, token);
     if (!src) {
+      const token = ++this.cardPhotoSeq;
+      this.cardPhotoTokens.set(target, token);
       // Keep an empty-string sentinel so explicit rhine.setCardPhoto(null) clearing
       // prevents render paths from immediately re-fetching record.cover.
       this.cardPhotoSrc.set(target, "");
@@ -4700,14 +4738,15 @@ void main() {`,
       if (refreshBadge) this.refreshSelectedBadge(target, true);
       return;
     }
-    const resolved =
-      /^(https?:|data:|blob:)/i.test(src) || src.startsWith("/")
-        ? src
-        : publicAsset(src);
+    const safeSrc = sanitizeCoverUrl(src);
+    if (!safeSrc) return;
+    const token = ++this.cardPhotoSeq;
+    this.cardPhotoTokens.set(target, token);
+    const resolved = isDirectCoverUrl(safeSrc) ? safeSrc : publicAsset(safeSrc);
     this.cardPhotoSrc.set(target, resolved);
     this.cardPhotos.set(target, null);
     const img = new Image();
-    if (/^https?:/i.test(resolved)) img.crossOrigin = "anonymous";
+    if (isHttpUrl(resolved)) img.crossOrigin = "anonymous";
     img.onload = () => {
       void img
         .decode()
@@ -6101,7 +6140,7 @@ void main() {`,
   }
   update(time: number) {
     this.clock = time;
-    if (!this.loaded) return;
+    if (!this.loaded || this.contextLost) return;
     const elapsed = this.last === null ? 0 : Math.max(0, time - this.last);
     const dt = Math.min(elapsed, 0.05);
     this.last = time;
@@ -7694,9 +7733,11 @@ void main() {`,
       });
       if (!state.end()) {
         this.reusedFrames++;
+        this.consecutiveReusedFrames++;
         return;
       }
     }
+    this.consecutiveReusedFrames = 0;
     this.renderedFrames++;
     const shadow = this.shadowState;
     shadow.begin();
@@ -7741,9 +7782,37 @@ void main() {`,
   get isIdle() {
     return this.idleNow;
   }
+  /** True once consecutive frames reuse exact state with zero WebGL draws, or while WebGL context is lost. */
+  get isSettled() {
+    return (
+      this.contextLost ||
+      (this.consecutiveReusedFrames >= 2 && !this.renderState.isDirty)
+    );
+  }
   /** Cheap wake signal for the frame governor and the idle settle timer. */
   wake() {
     this.lastInteraction = this.clock;
+    this.consecutiveReusedFrames = 0;
+  }
+  private setContextLostNotice(visible: boolean) {
+    if (!visible) {
+      this.contextLostNotice?.remove();
+      this.contextLostNotice = null;
+      return;
+    }
+    if (this.contextLostNotice || typeof document === "undefined") return;
+    const notice = document.createElement("div");
+    notice.className = "webgl-context-notice";
+    notice.setAttribute("role", "alert");
+    const text = document.createElement("p");
+    text.textContent = "图形上下文已中断，正在尝试恢复；如画面未恢复，请刷新页面。";
+    const action = document.createElement("button");
+    action.type = "button";
+    action.textContent = "刷新页面 →";
+    action.addEventListener("click", () => location.reload());
+    notice.append(text, action);
+    this.container.appendChild(notice);
+    this.contextLostNotice = notice;
   }
   get detailVisibility() {
     return ease((this.detail - 0.25) / 0.55);
@@ -7789,6 +7858,7 @@ void main() {`,
         .map((v) => Math.round(v * 10000) / 10000),
       fieldOfView: this.camera.fov,
       loaded: this.loaded,
+      contextLost: this.contextLost,
       drawCalls: this.renderer.info.render.calls,
       renderedFrames: this.renderedFrames,
       reusedFrames: this.reusedFrames,

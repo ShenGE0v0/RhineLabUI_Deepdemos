@@ -63,6 +63,9 @@
 | TypeScript 静态类型检查 | `npx tsc --noEmit` |
 | 校验并导出 TXT 档案 | `npm run export:archives` |
 | 校验档案结构与导出一致性 | `npm run check:content` |
+| 运行全部纯 Node 单元与逻辑检查（18 项） | `npm run test:unit` |
+| 运行数据导出与数据层全量校验 | `npm run test:data` |
+| 运行浏览器端回归套件（需 Playwright） | `npm run test:browser`（本地缺依赖时跳过；CI 或 `-- --require-browser` 下失败） |
 | 构建网页版 + PWA 资源清单 | `npm run build` |
 | 打包 Cloudflare Pages 静态发行包 | `npm run build:cloudflare` |
 | 校验卡匣 GLB 结构 | `node scripts/check-shell.mjs` |

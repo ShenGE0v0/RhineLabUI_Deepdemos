@@ -12,6 +12,7 @@ import {
   easeMistReveal,
   easeOutQuad,
 } from "./mist-etch-dissolve";
+import { isHttpUrl } from "./url.ts";
 
 export interface CleanCoverUpdate {
   src: string | null;
@@ -587,7 +588,7 @@ export class CleanCoverPreview {
     const img = new Image();
     this.activeLoader = img;
     img.decoding = "async";
-    img.referrerPolicy = /^https?:/i.test(src) ? "no-referrer" : "";
+    img.referrerPolicy = isHttpUrl(src) ? "no-referrer" : "";
 
     let settled = false;
     const onReady = () => {

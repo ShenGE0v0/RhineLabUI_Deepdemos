@@ -22,6 +22,18 @@ export default defineConfig(({ command }) => {
   return {
     base: "/",
     optimizeDeps: { entries: ["index.html"] },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes("/node_modules/three/") || id.includes("\\node_modules\\three\\")) {
+              return "three";
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     define: { __RHINE_MODELS__: JSON.stringify(versioned) },
     plugins: [{
       name: "versioned-model-assets",

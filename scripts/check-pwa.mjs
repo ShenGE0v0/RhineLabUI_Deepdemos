@@ -18,7 +18,8 @@ const server=createServer(async(req,res)=>{try{
   if(path==='/sw.js'&&revision>1)body=Buffer.from(body.toString().replace(metadata.version,`${metadata.version}-test-${revision}`));
   res.writeHead(200,{'Content-Type':mime[extname(file)]||'application/octet-stream','Cache-Control':'no-cache'}).end(body);
 }catch{res.writeHead(404).end()}});
-await new Promise(resolve=>server.listen(5191,'127.0.0.1',resolve));
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const {port}=server.address();
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--use-angle=d3d11','--enable-gpu','--ignore-gpu-blocklist']});
 const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
 await context.addInitScript(()=>{if(!localStorage.getItem('rhine-settings'))localStorage.setItem('rhine-settings',JSON.stringify({reduced:true}))});
@@ -26,7 +27,7 @@ const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors
 const ready=()=>page.waitForFunction(()=>window.rhine?.stats().ready&&document.documentElement.dataset.offlineReady==='true'&&navigator.serviceWorker.controller&&!document.querySelector('#loading'),null,{timeout:90000});
 const report={version:metadata.version,bytes:metadata.bytes,files:metadata.files.length,checks:[],errors};
 try{
- await page.goto('http://127.0.0.1:5191/?scene=archive');await ready();
+ await page.goto(`http://127.0.0.1:${port}/?scene=archive`);await ready();
  const manifest=await page.evaluate(async()=>await(await fetch(document.querySelector('link[rel="manifest"]').href)).json());
  assert.equal(manifest.display,'standalone');assert.equal(manifest.scope,'./');assert.equal(manifest.icons.length,3);
  assert.equal(manifest.short_name, 'DeepDemos');

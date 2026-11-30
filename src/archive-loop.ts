@@ -8,6 +8,13 @@ export const LOOP_COLUMNS = 9;
 export const LOOP_ROWS = 32;
 export const COLUMN_SPACING = 5.1;
 export const ROW_SPACING = 0.28;
+/** Conservative local AABB offsets around a cassette cell (includes lean & wave). */
+export const CARD_BOUNDS = {
+  halfX: 2.8,
+  minY: -0.3,
+  maxY: 4.1,
+  halfZ: 1.2,
+} as const;
 const POOL_LANES = [0, 1, 2, 3, 4, -2, -1, 5, 6];
 
 export function wrap(value: number, count: number) {

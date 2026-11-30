@@ -134,9 +134,10 @@
   bottom: var(--bottom-edge);
 }
 
-/* Guaranteed 44 CSS px touch targets for model votes. */
+/* Guaranteed 44 CSS px touch targets for model votes (phone landscape compacts rows below to stay clear of #mobile-dock). */
 [data-touch="true"] .model-votes-bar { min-height: 44px; }
-[data-touch="true"] .model-vote-row { min-height: 40px; }
+[data-touch="true"] .model-vote-row { min-height: 44px; }
+[data-touch="true"] .webgl-context-notice button { min-height: 44px; }
 
 /* -------------------------------------------------------------------------- */
 /* Phone layout (portrait & landscape)                                        */

@@ -10,6 +10,7 @@ import {
   type ModelVoteBootstrapSource,
   type ModelVotePayload,
 } from "./model-votes-data.ts";
+import { isAllowedDataUrl } from "./url.ts";
 
 export type ArchiveDataPayload = ArchiveDatasetInput | ArchiveRecordInput[];
 
@@ -38,25 +39,6 @@ declare global {
     __RHINE_DATA__?: ArchiveBootstrapSource;
     __DEEPDEMOS_MODEL_VOTES__?: ModelVoteBootstrapSource;
     __RHINE_MODEL_VOTES__?: ModelVoteBootstrapSource;
-  }
-}
-
-function isAllowedDataUrl(url: string): boolean {
-  const trimmed = url.trim();
-  if (!trimmed) return false;
-  if (/^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed)) {
-    try {
-      const parsed = new URL(trimmed);
-      return parsed.protocol === "http:" || parsed.protocol === "https:";
-    } catch {
-      return false;
-    }
-  }
-  try {
-    const base = "https://archive.invalid";
-    return !/^[\\/]{2}/.test(trimmed) && new URL(trimmed, base).origin === base;
-  } catch {
-    return false;
   }
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CARD_BOUNDS } from "./archive-loop.ts";
 import { InstanceUpdates } from "./instance-updates.ts";
 
 /** Colour/transmission/normal passes need only the actual camera frustum.
@@ -27,8 +28,8 @@ export class ArchiveDrawCoverage {
   }
   contains(x: number, y: number, z: number) {
     // Same conservative card bounds as the original pool, including its lean.
-    this.box.min.set(x - 2.8, y - 0.3, z - 1.2);
-    this.box.max.set(x + 2.8, y + 4.1, z + 1.2);
+    this.box.min.set(x - CARD_BOUNDS.halfX, y + CARD_BOUNDS.minY, z - CARD_BOUNDS.halfZ);
+    this.box.max.set(x + CARD_BOUNDS.halfX, y + CARD_BOUNDS.maxY, z + CARD_BOUNDS.halfZ);
     return this.frustum.intersectsBox(this.box);
   }
 }
