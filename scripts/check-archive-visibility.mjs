@@ -26,8 +26,22 @@ for(const [width,height] of [[1920,1080],[2560,1080],[3840,1080],[1400,1050],[10
       if(Math.abs(point.x)<=1.18&&Math.abs(point.y)<=1.18&&depth>=5&&depth<=distance+33)assert.ok(candidateKeys.has(`${lane}:${row}`),`Missing ${width}x${height} ${lane}:${row} y=${y}`);
     }
   }
-  const extra=visibility.update(camera,distance+25,0,0,true).filter(c=>visibility.intersects((c.lane-2)*COLUMN_SPACING,-4.6,(c.row-15.5)*ROW_SPACING));
+  const extraCandidates=visibility.update(camera,distance+25,0,0,true);
+  const extraKeys=new Set(extraCandidates.map(c=>`${c.lane}:${c.row}`));
+  const extra=extraCandidates.filter(c=>visibility.intersects((c.lane-2)*COLUMN_SPACING,-4.6,(c.row-15.5)*ROW_SPACING));
   assert.ok(extra.length>=selected.length);
+  // During rearrangement a row moves by one full column. Independently scan
+  // displaced cards, including those whose original centers are off screen.
+  for(const y of [-6,1.6])for(let lane=-30;lane<=30;lane++)for(let row=-180;row<=180;row++) {
+    for(const shiftX of [-COLUMN_SPACING,COLUMN_SPACING]) {
+      for(const dx of [-2.5,0,2.5])for(const dy of [0,3.7])for(const dz of [-.3,.3]) {
+        const point=new THREE.Vector3((lane-2)*COLUMN_SPACING+shiftX+dx,y+dy,(row-15.5)*ROW_SPACING+dz);
+        const depth=-point.clone().applyMatrix4(camera.matrixWorldInverse).z;
+        point.applyMatrix4(viewProjection);
+        if(Math.abs(point.x)<=1.5&&Math.abs(point.y)<=1.5&&depth>=5&&depth<=distance+33)assert.ok(extraKeys.has(`${lane}:${row}`),`Missing rearranged ${width}x${height} ${lane}:${row} shift=${shiftX}`);
+      }
+    }
+  }
   const shifted=visibility.update(camera,distance+25,10*COLUMN_SPACING,-10*ROW_SPACING,false).filter(c=>visibility.intersects((c.lane-2)*COLUMN_SPACING-10*COLUMN_SPACING,-4.6,(c.row-15.5)*ROW_SPACING-10*ROW_SPACING));
   assert.equal(shifted.length,selected.length,'Whole-cell track movement preserves view coverage');
   summaries.push({width,height,detail,drawn:selected.length,candidates:candidates.length,extra:extra.length});

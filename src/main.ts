@@ -370,11 +370,14 @@ const modelVotesPanel = new ModelVotesPanel({
   shouldAnimate: () => motionActive("surfaceTransitions"),
   onSelectModel: (entry) => {
     if (mode !== "archive" || modal) return;
-    applyModelSort({
+    const result = applyModelSort({
       id: entry.id,
       name: entry.name,
       provider: entry.provider,
     });
+    if (result.matchCount > 0 || result.changed) {
+      modelVotesPanel.setOpen(false);
+    }
   },
 });
 function applyModelSort(target: ArchiveModelSortTarget | null) {
@@ -1488,7 +1491,11 @@ function syncArchiveData(event: ArchiveDataChangeEvent) {
     hoveredIndex = null;
     cardPhotoOverrides.clear();
     rebuildColumnMemory();
-    scene?.reloadData(0, { animate: motionActive("selectionTransition") });
+    scene?.reloadData(0, {
+      animate: motionActive("selectionTransition"),
+      rearrange:
+        motionActive("selectionTransition") && motionActive("selectionWave"),
+    });
     updateSelection(undefined, true);
     if (modal === "search") renderModal();
     modelVotesPanel.setActiveModel(getActiveModelSortId());

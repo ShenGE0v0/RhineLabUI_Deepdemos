@@ -71,4 +71,5 @@
 | 校验视口适配 | `npm run check:viewport` |
 | 校验触屏导航、详情阅读层与票数面板 | `node scripts/check-touch-layout.mjs`（校验 `#mobile-dock` / `#mobile-detail-back` / `#mobile-detail-sheet`、封面轻触进详情与防陈旧封面误触、弹窗反向微粒溶解、指针切换焦点恢复、详情构图与票数面板；默认访问 `5190`，可用 `REVIEW_URL` / `PLAYWRIGHT_MODULE` 覆盖） |
 | 校验详情旋转后悬停恢复 | `node scripts/check-detail-hover.mjs`（默认访问 `5190/?scene=detail`，可用 `REVIEW_URL` 覆盖） |
+| 校验模型重排、动态覆盖与中断连续性 | `node scripts/check-rearrange.mjs`（需 `npm run dev -- --port 5191`；默认访问开发服务 `5191`，通过源码模块检查真实实例矩阵；支持 `REVIEW_URL` / `PLAYWRIGHT_MODULE` / `REVIEW_CHANNEL`） |
 | 校验 PWA 重定向恢复 | `node --test scripts/check-pwa-redirect.mjs` |

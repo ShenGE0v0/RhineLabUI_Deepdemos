@@ -66,8 +66,9 @@ export class ArchiveVisibility {
       if(t>=0&&t<=1)slab.expandByPoint(start.clone().lerp(end,t));
     }
     if(slab.isEmpty()) { this.candidates=0; return this.cachedCells = []; }
-    const minLane=Math.floor((slab.min.x-2.8+trackX)/COLUMN_SPACING+2)-1;
-    const maxLane=Math.ceil((slab.max.x+2.8+trackX)/COLUMN_SPACING+2)+1;
+    const padX = extra ? COLUMN_SPACING : 0;
+    const minLane=Math.floor((slab.min.x-2.8-padX+trackX)/COLUMN_SPACING+2)-1;
+    const maxLane=Math.ceil((slab.max.x+2.8+padX+trackX)/COLUMN_SPACING+2)+1;
     const minRow=Math.floor((slab.min.z-.6-trackZ)/ROW_SPACING+15.5)-2;
     const maxRow=Math.ceil((slab.max.z+.6-trackZ)/ROW_SPACING+15.5)+2;
     const camX = source.position?.x ?? 0;
@@ -89,8 +90,8 @@ export class ArchiveVisibility {
     const cells: ArchiveCell[] = [];
     for (const lane of lanes) for (const row of rows) {
       const x=(lane-2)*COLUMN_SPACING-trackX, z=(row-15.5)*ROW_SPACING+trackZ;
-      this.box.min.set(x-2.8,bottom,z-1.2);
-      this.box.max.set(x+2.8,top,z+1.2);
+      this.box.min.set(x-2.8-padX,bottom,z-1.2);
+      this.box.max.set(x+2.8+padX,top,z+1.2);
       if(this.frustum.intersectsBox(this.box))cells.push({lane,row});
     }
     this.candidates=cells.length;

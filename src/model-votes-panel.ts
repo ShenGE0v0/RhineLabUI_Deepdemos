@@ -589,6 +589,17 @@ export class ModelVotesPanel {
     this.root.inert = isHidden || this.externalPaused;
     if (isHidden) this.pointerInside = false;
     const expanded = next === "expanded";
+    if (!expanded && typeof document !== "undefined") {
+      const activeEl = document.activeElement;
+      if (activeEl instanceof HTMLElement && this.list.contains(activeEl)) {
+        if (!isHidden && !this.externalPaused) {
+          this.bar.focus({ preventScroll: true });
+        }
+        if (this.list.contains(document.activeElement)) {
+          this.releaseFocusBeforeInert();
+        }
+      }
+    }
     this.bar.setAttribute("aria-expanded", String(expanded));
     this.list.setAttribute("aria-hidden", String(!expanded));
     for (const btn of this.rowButtons) {
@@ -838,12 +849,14 @@ export class ModelVotesPanel {
     const entry = Number.isInteger(idx) ? this.entries[idx] : undefined;
     if (!entry) return;
     this.stopDissolve();
-    if (this.isHoldingOpen()) {
-      this.pauseCountdown();
-    } else {
-      this.scheduleAutoCollapse(AUTO_COLLAPSE_MS);
-    }
     this.onSelectModel?.(entry);
+    if (this.phase === "expanded") {
+      if (this.isHoldingOpen()) {
+        this.pauseCountdown();
+      } else {
+        this.scheduleAutoCollapse(AUTO_COLLAPSE_MS);
+      }
+    }
   };
 
   private onListPointerOver = (event: PointerEvent) => {
@@ -1157,6 +1170,11 @@ export class ModelVotesPanel {
     if (this.disposed || !this.visibleInArchive) return;
     this.clearIntroTimers();
     this.clearHoverOpenTimer();
+    if (!open && this.phase === "collapsed") return;
+    if (open && this.phase === "expanded") {
+      this.scheduleAutoCollapse(AUTO_COLLAPSE_MS);
+      return;
+    }
     this.stopDissolve();
     const wasHidden = this.phase === "hidden";
     if (open) {

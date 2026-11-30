@@ -195,7 +195,7 @@ const OVERVIEW_HEADER_FRACTION = OVERVIEW_HEADER_HEIGHT / OVERVIEW_BADGE_HEIGHT;
 const MAX_OVERVIEW_HEADER_CACHE = 12;
 const MAX_OVERVIEW_FULL_CACHE = 12;
 const OVERVIEW_BADGE_SETTLE_SECONDS = 0.42;
-const HOVER_BADGE_HEIGHT = 192;
+const HOVER_BADGE_HEIGHT = OVERVIEW_HEADER_HEIGHT;
 const HOVER_BADGE_SCALE = 0.5;
 const MAX_HOVER_BADGE_CACHE = 24;
 const HOVER_STICKER_SCALE = 0.5;
@@ -564,6 +564,31 @@ const INTRO_BAR_START_OFFSET = 22;
 const INTRO_FULL_LIFT_THRESHOLD = 0.35;
 const INTRO_TOTAL_DURATION = 3.2;
 const INTRO_RELEASE_DURATION = 0.35;
+const REARRANGE_LIGHT_EXIT_DURATION = 0.76;
+const REARRANGE_LIGHT_EXIT_OFFSET = 24;
+const REARRANGE_LIGHT_EXIT_FADE_START = 0.46;
+const REARRANGE_LIGHT_EXIT_FADE_DURATION = 0.3;
+const REARRANGE_LIFT_RETURN_START = 0.12;
+const REARRANGE_LIFT_RETURN_DURATION = 0.5;
+const REARRANGE_FOLD_START = 0.64;
+const REARRANGE_FOLD_START_ROW = -18;
+const REARRANGE_FOLD_END_ROW = 18;
+const REARRANGE_FOLD_SWEEP = 1.2;
+const REARRANGE_FOLD_CARD_DURATION = 0.38;
+const REARRANGE_PRESS_DURATION = 2.22;
+const REARRANGE_BADGE_CLEAR_TIME = 1.66;
+const REARRANGE_SWAP_START = 2.36;
+const REARRANGE_SWAP_DURATION = 1.2;
+const REARRANGE_SWAP_STAGGER = 0.32;
+const REARRANGE_RISE_START = 3.46;
+const REARRANGE_LIGHT_START =
+  REARRANGE_RISE_START + (INTRO_LIGHT_START - INTRO_FLAT_HOLD);
+const REARRANGE_LIGHT_DURATION = INTRO_LIGHT_DURATION;
+const REARRANGE_LIGHT_FADE_IN = 0.16;
+const REARRANGE_BAR_START_OFFSET = INTRO_BAR_START_OFFSET;
+const REARRANGE_TOTAL_DURATION =
+  REARRANGE_RISE_START + (INTRO_TOTAL_DURATION - INTRO_FLAT_HOLD);
+const REARRANGE_RELEASE_DURATION = 0.42;
 const OVERVIEW_WARMUP_BUDGET_MS = 1500;
 /** Terrace weight and transient crest for one cell during the intro.
  *  The terrace rises on the leading slope of the wave so the crest flings
@@ -592,7 +617,107 @@ function introField(rightOffset: number, t: number, terraceTarget: number) {
   return { crest, terrace };
 }
 
+/** Row-alternating horizontal pass-through offset during model rearrangement.
+ *  Even and odd rows slide opposite directions by exactly one column stride on
+ *  the boot-intro flat plane without vertical lift or clipping, then settle to 0. */
+function rearrangeSwapOffset(row: number, originRow: number, t: number) {
+  if (
+    t < REARRANGE_SWAP_START ||
+    t >= REARRANGE_SWAP_START + REARRANGE_SWAP_DURATION
+  ) {
+    return 0;
+  }
+  const dir = ((row - originRow) & 1) === 0 ? 1 : -1;
+  const rowDist = Math.abs(row - originRow);
+  const stagger =
+    THREE.MathUtils.clamp(rowDist / 14, 0, 1) * REARRANGE_SWAP_STAGGER;
+  const rowSpan = REARRANGE_SWAP_DURATION - REARRANGE_SWAP_STAGGER;
+  const u = ease((t - REARRANGE_SWAP_START - stagger) / rowSpan);
+  return dir * COLUMN_SPACING * (1 - u);
+}
+
+/** Terrace flattening & boot-intro finale field for model rearrangement: press
+ *  each card down sequentially along the archive row order from the rear-left
+ *  tail through the selected slot to the front-right end onto the boot-intro
+ *  flat plane, hold flat through the horizontal swap, then directly replay the
+ *  signature boot intro wave (`introField`) to lift the rearranged array. */
+function rearrangeField(
+  rightOffset: number,
+  row: number,
+  originRow: number,
+  t: number,
+  terraceTarget: number,
+  startTerrace: number,
+) {
+  if (t < REARRANGE_PRESS_DURATION) {
+    const pos = THREE.MathUtils.clamp(
+      (row - originRow - REARRANGE_FOLD_START_ROW) /
+        (REARRANGE_FOLD_END_ROW - REARRANGE_FOLD_START_ROW),
+      0,
+      1,
+    );
+    const stagger = pos * REARRANGE_FOLD_SWEEP;
+    const u = ease(
+      (t - REARRANGE_FOLD_START - stagger) / REARRANGE_FOLD_CARD_DURATION,
+    );
+    return { crest: 0, terrace: startTerrace * (1 - u) };
+  }
+  if (t < REARRANGE_RISE_START) {
+    return { crest: 0, terrace: 0 };
+  }
+  return introField(
+    rightOffset,
+    INTRO_FLAT_HOLD + (t - REARRANGE_RISE_START),
+    terraceTarget,
+  );
+}
+
 type SelectionWavePulse = { row: number; lane: number; time: number };
+type RearrangeOverrides = {
+  photos: Map<number, string | null>;
+  stats: Map<number, ArchiveCardStats | null>;
+};
+type ArchiveFieldSnapshot = {
+  kind: "intro" | "rearrange";
+  elapsed: number;
+  startTerrace: number;
+  releaseT: number;
+  cell: ArchiveCell;
+  previous?: ArchiveFieldSnapshot | null;
+  previousBlend?: number;
+};
+function sampleArchiveField(
+  snapshot: ArchiveFieldSnapshot,
+  row: number,
+  lane: number,
+  terraceTarget: number,
+): { crest: number; terrace: number } {
+  const rightOffset =
+    (lane - snapshot.cell.lane) * COLUMN_SPACING * OVERVIEW_RIGHT_X +
+    (row - snapshot.cell.row) * ROW_SPACING * OVERVIEW_RIGHT_Z;
+  let sample = snapshot.kind === "intro"
+    ? introField(rightOffset, snapshot.elapsed, terraceTarget)
+    : rearrangeField(rightOffset, row, snapshot.cell.row, snapshot.elapsed,
+      terraceTarget, snapshot.startTerrace);
+  if (snapshot.previous && (snapshot.previousBlend ?? 1) < 1) {
+    const previous = sampleArchiveField(snapshot.previous, row, lane, terraceTarget);
+    const blend = snapshot.previousBlend ?? 1;
+    sample = {
+      crest: THREE.MathUtils.lerp(previous.crest, sample.crest, blend),
+      terrace: THREE.MathUtils.lerp(previous.terrace, sample.terrace, blend),
+    };
+  }
+  return {
+    crest: sample.crest * (1 - snapshot.releaseT),
+    terrace: THREE.MathUtils.lerp(sample.terrace, 1, snapshot.releaseT),
+  };
+}
+function shiftArchiveField(snapshot: ArchiveFieldSnapshot | null, lane: number, row: number) {
+  for (let current = snapshot; current; current = current.previous ?? null) {
+    current.cell.lane += lane;
+    current.cell.row += row;
+  }
+}
 type FrozenSelectionWavePulse = SelectionWavePulse & { stoppedAt: number };
 type FixedDetailCameraPose = {
   aim: THREE.Vector3;
@@ -649,7 +774,12 @@ export class ArchiveScene {
   get isIntroActive() {
     return this.intro !== null;
   }
+  get isRearrangeActive() {
+    return this.rearrange !== null;
+  }
   playIntro() {
+    this.finishRearrange(true, false);
+    this.rearrangeRelease = null;
     if (
       !this.motion.selectionTransition ||
       !this.motion.selectionWave ||
@@ -736,6 +866,33 @@ export class ArchiveScene {
     this.renderState.invalidate();
     this.onIntroChange?.(false);
   }
+  finishRearrange(snapBar = false, skipBadgeRefresh = false) {
+    if (!this.rearrange) return;
+    const prev = this.rearrange;
+    this.rearrange = null;
+    if (!prev.swapped && !skipBadgeRefresh) {
+      this.flushReloadCachesAndBindSelected(this.selectedIndex, prev.overrides);
+    }
+    if (prev.started && prev.elapsed < REARRANGE_TOTAL_DURATION) {
+      this.rearrangeRelease = {
+        elapsed: prev.elapsed,
+        startElapsed: prev.startElapsed,
+        startTerrace: prev.startTerrace,
+        startSwapElapsed: prev.startSwapElapsed,
+        startSwapOriginRow: prev.startSwapOriginRow,
+        startSwapScale: prev.startSwapScale,
+        prevField: prev.prevField,
+        prevFieldBlend: ease((prev.elapsed - prev.startElapsed) / REARRANGE_FOLD_START),
+        age: 0,
+        cell: { ...this.selectedCell },
+      };
+    }
+    this.slotUnderlights.setIntroGain(1);
+    if (snapBar || prev.elapsed < REARRANGE_LIGHT_START) {
+      this.slotUnderlights.select(this.selectedCell, true);
+    }
+    this.renderState.invalidate();
+  }
   private async waitInitialProviderLogo(timeoutMs = 300) {
     const modelName = records[this.selectedIndex]?.en ?? "";
     this.getModelProviderLogo(modelName);
@@ -779,6 +936,8 @@ export class ArchiveScene {
     this.reveal = 1;
     this.finishIntro(true);
     this.introRelease = null;
+    this.finishRearrange(true, false);
+    this.rearrangeRelease = null;
     const chosen = this.cellPosition(this.selectedCell);
     this.columnCamera = { value: chosen.x, velocity: 0 };
     this.rail = { value: SELECTED_ROW_ANCHOR_Z - chosen.z, velocity: 0 };
@@ -868,6 +1027,10 @@ export class ArchiveScene {
   }
   dispose() {
     this.disposed = true;
+    this.intro = null;
+    this.introRelease = null;
+    this.rearrange = null;
+    this.rearrangeRelease = null;
     if (this.detailCopiedTimer) {
       window.clearTimeout(this.detailCopiedTimer);
       this.detailCopiedTimer = 0;
@@ -1597,6 +1760,104 @@ export class ArchiveScene {
     age: number;
     cell: ArchiveCell;
   } | null = null;
+  private rearrange: {
+    elapsed: number;
+    startElapsed: number;
+    started: boolean;
+    badgeCleared: boolean;
+    swapped: boolean;
+    fullLiftUnlocked: boolean;
+    startLift: number;
+    startTerrace: number;
+    startLightGain: number;
+    startBarRowOffset: number;
+    startSwapElapsed: number | null;
+    startSwapOriginRow: number;
+    startSwapScale: number;
+    prevField: ArchiveFieldSnapshot | null;
+    overrides: RearrangeOverrides;
+  } | null = null;
+  private rearrangeRelease: {
+    elapsed: number;
+    startElapsed: number;
+    startTerrace: number;
+    startSwapElapsed: number | null;
+    startSwapOriginRow: number;
+    startSwapScale: number;
+    prevField: ArchiveFieldSnapshot | null;
+    prevFieldBlend: number;
+    age: number;
+    cell: ArchiveCell;
+  } | null = null;
+  private rearrangeRowOffsets = new Map<number, number>();
+  private currentRearrangeShiftX(row: number): number {
+    if (this.rearrange) {
+      if (this.rearrange.elapsed < REARRANGE_SWAP_START) {
+        if (
+          this.rearrange.startSwapElapsed === null ||
+          this.rearrange.startSwapScale <= 0
+        ) {
+          return 0;
+        }
+        const decay =
+          this.rearrange.startSwapScale *
+          (1 -
+            ease(
+              (this.rearrange.elapsed - this.rearrange.startElapsed) /
+                REARRANGE_LIGHT_EXIT_DURATION,
+            ));
+        return (
+          rearrangeSwapOffset(
+            row,
+            this.rearrange.startSwapOriginRow,
+            this.rearrange.startSwapElapsed,
+          ) * decay
+        );
+      }
+      return rearrangeSwapOffset(
+        row,
+        this.selectedCell.row,
+        this.rearrange.elapsed,
+      );
+    }
+    if (this.rearrangeRelease) {
+      const releaseT = ease(
+        this.rearrangeRelease.age / REARRANGE_RELEASE_DURATION,
+      );
+      const decay = 1 - releaseT;
+      if (
+        this.rearrangeRelease.elapsed < REARRANGE_SWAP_START &&
+        this.rearrangeRelease.startSwapElapsed !== null &&
+        this.rearrangeRelease.startSwapScale > 0
+      ) {
+        const pressDecay =
+          this.rearrangeRelease.startSwapScale *
+          (1 -
+            ease(
+              (this.rearrangeRelease.elapsed -
+                this.rearrangeRelease.startElapsed) /
+                REARRANGE_LIGHT_EXIT_DURATION,
+            ));
+        return (
+          rearrangeSwapOffset(
+            row,
+            this.rearrangeRelease.startSwapOriginRow,
+            this.rearrangeRelease.startSwapElapsed,
+          ) *
+          pressDecay *
+          decay
+        );
+      }
+      return (
+        rearrangeSwapOffset(
+          row,
+          this.rearrangeRelease.cell.row,
+          this.rearrangeRelease.elapsed,
+        ) * decay
+      );
+    }
+    return 0;
+  }
   private last: number | null = null;
   private pointer = new THREE.Vector2();
   private dragging = false;
@@ -3560,6 +3821,7 @@ void main() {`,
     }
     if (mode === "detail") {
       this.finishIntro(true);
+      this.finishRearrange(true);
       this.ensureFullOverviewBadge(this.selectedIndex);
       this.overviewBadgeDirty = false;
     }
@@ -3619,6 +3881,8 @@ void main() {`,
     if (!value.selectionTransition || !value.selectionWave) {
       this.finishIntro(true);
       this.introRelease = null;
+      this.finishRearrange(true);
+      this.rearrangeRelease = null;
     }
     if (!value.idleWave) this.idleGain = 0;
     if (!value.surfaceTransitions) {
@@ -3732,6 +3996,16 @@ void main() {`,
       this.introRelease.cell.lane -= shift.lane;
       this.introRelease.cell.row -= shift.row;
     }
+    if (this.rearrange) {
+      this.rearrange.startSwapOriginRow -= shift.row;
+      shiftArchiveField(this.rearrange.prevField, -shift.lane, -shift.row);
+    }
+    if (this.rearrangeRelease) {
+      this.rearrangeRelease.cell.lane -= shift.lane;
+      this.rearrangeRelease.cell.row -= shift.row;
+      this.rearrangeRelease.startSwapOriginRow -= shift.row;
+      shiftArchiveField(this.rearrangeRelease.prevField, -shift.lane, -shift.row);
+    }
     this.slotUnderlights.rebase(shift.lane, shift.row);
     this.coordinateOrigin.lane += shift.lane;
     this.coordinateOrigin.row += shift.row;
@@ -3789,6 +4063,7 @@ void main() {`,
     );
     const changed = !sameCell(cell, previousCell);
     if (changed && this.intro) this.finishIntro(false, true);
+    if (this.rearrange) this.finishRearrange(false);
     const sameColumnRowSwitch = changed && cell.lane === previousCell.lane;
     if (
       changed &&
@@ -3881,33 +4156,11 @@ void main() {`,
       this.redrawDetailSticker();
     }
   }
-  public reloadData(nextIndex = 0, options: { animate?: boolean } = {}) {
-    if (!records.length) return;
-    const target = Math.max(
-      0,
-      Math.min(records.length - 1, Math.trunc(nextIndex)),
-    );
-    if (!this.navigatingDrag) this.cancelPointer();
-    this.setHover(null);
-    this.hoverLifts.clear();
-    this.finishIntro(true, true);
-    this.introRelease = null;
-    this.archiveMomentum = null;
-    for (const { group } of this.outgoing) {
-      this.releaseOutgoingGroup(group);
-    }
-    this.outgoing.length = 0;
-    this.pulses = [];
-    this.frozenPulses = [];
-    this.pendingPulse = null;
+  private flushReloadCachesAndBindSelected(target: number, overrides?: RearrangeOverrides) {
     this.cardPhotos.clear();
     this.cardPhotoSrc.clear();
     this.cardPhotoTokens.clear();
     this.cardStatsOverrides.clear();
-    this.setDetailCardOpen(false);
-    this.detailDrawer = { value: 0, velocity: 0 };
-    this.detailCardScrollY = 0;
-    this.detailHoveredHotspot = null;
     this.detailPulloutLayout = null;
     for (let corner = 0; corner < this.detailStickerCornerPeel.length; corner++) {
       const spring = this.detailStickerCornerPeel[corner];
@@ -3915,8 +4168,6 @@ void main() {`,
       spring.velocity = 0;
     }
     this.detailStickerHoverCorner = -1;
-    if (this.detailPulloutGroup) this.detailPulloutGroup.visible = false;
-    if (this.detailStickerGroup) this.detailStickerGroup.visible = false;
     this.overviewBadgeUniform.value = this.overviewBadgeTexture;
     this.overviewBadgeHeightFraction.value = 1;
     for (const entry of this.overviewHeaderCache.values()) {
@@ -3951,6 +4202,190 @@ void main() {`,
     }
     this.hoverStickerCache.clear();
 
+    // These writes belong to the new ordering, rather than the outgoing cache.
+    if (overrides) {
+      for (const [index, src] of overrides.photos) this.loadCardPhoto(src, index, false);
+      for (const [index, stats] of overrides.stats) {
+        if (stats) this.cardStatsOverrides.set(index, stats);
+      }
+    }
+    if (this.loaded) {
+      if (this.isDetailBadgeActive()) this.ensureFullOverviewBadge(target);
+      else this.bindOverviewFullBadge(target);
+      this.redrawDetailSticker();
+    }
+  }
+  public reloadData(
+    nextIndex = 0,
+    options: { animate?: boolean; rearrange?: boolean } = {},
+  ) {
+    if (!records.length) return;
+    const target = Math.max(
+      0,
+      Math.min(records.length - 1, Math.trunc(nextIndex)),
+    );
+    const useRearrange =
+      Boolean(options.rearrange) &&
+      this.loaded &&
+      this.motion.selectionTransition &&
+      this.motion.selectionWave &&
+      this.targetDetail <= 0 &&
+      this.detail <= 0.01 &&
+      !this.fixedDetailCameraHeld &&
+      this.returnY === null &&
+      this.rotation === 0;
+    const prevSelectedLane = this.selectedCell.lane;
+    const prevSelectedRow = this.selectedCell.row;
+    const startLift = this.lift.value;
+    const startLightGain = this.slotUnderlights.barIntensity;
+    const startBarRowOffset =
+      this.slotUnderlights.barPosition.row - prevSelectedRow;
+    let startTerrace = 1;
+    let startSwapElapsed: number | null = null;
+    let startSwapOriginRow = prevSelectedRow;
+    let startSwapScale = 0;
+    let prevField: ArchiveFieldSnapshot | null = null;
+    let alreadyFlat = false;
+    if (useRearrange) {
+      if (this.rearrange) {
+        startTerrace = rearrangeField(
+          0,
+          prevSelectedRow,
+          prevSelectedRow,
+          this.rearrange.elapsed,
+          1,
+          this.rearrange.startTerrace,
+        ).terrace;
+        alreadyFlat =
+          this.rearrange.elapsed >= REARRANGE_PRESS_DURATION &&
+          this.rearrange.elapsed < REARRANGE_RISE_START &&
+          startLift <= 0.001 &&
+          startLightGain <= 0.001;
+        if (!alreadyFlat) {
+          prevField = {
+            kind: "rearrange",
+            elapsed: this.rearrange.elapsed,
+            startTerrace: this.rearrange.startTerrace,
+            releaseT: 0,
+            cell: { lane: prevSelectedLane, row: prevSelectedRow },
+            previous: this.rearrange.prevField,
+            previousBlend: ease(
+              (this.rearrange.elapsed - this.rearrange.startElapsed) / REARRANGE_FOLD_START,
+            ),
+          };
+        }
+        if (
+          this.rearrange.elapsed >= REARRANGE_SWAP_START &&
+          this.rearrange.elapsed < REARRANGE_SWAP_START + REARRANGE_SWAP_DURATION
+        ) {
+          startSwapElapsed = this.rearrange.elapsed;
+          startSwapOriginRow = prevSelectedRow;
+          startSwapScale = 1;
+        } else if (
+          this.rearrange.elapsed < REARRANGE_SWAP_START &&
+          this.rearrange.startSwapElapsed !== null
+        ) {
+          startSwapElapsed = this.rearrange.startSwapElapsed;
+          startSwapOriginRow = this.rearrange.startSwapOriginRow;
+          startSwapScale =
+            this.rearrange.startSwapScale *
+            (1 -
+              ease(
+                (this.rearrange.elapsed - this.rearrange.startElapsed) /
+                  REARRANGE_LIGHT_EXIT_DURATION,
+              ));
+        }
+      } else if (this.intro) {
+        startTerrace = introField(0, this.intro.elapsed, 1).terrace;
+        prevField = {
+          kind: "intro",
+          elapsed: this.intro.elapsed,
+          startTerrace: 1,
+          releaseT: 0,
+          cell: { lane: prevSelectedLane, row: prevSelectedRow },
+        };
+      } else if (this.rearrangeRelease) {
+        const base = rearrangeField(
+          0,
+          this.rearrangeRelease.cell.row,
+          this.rearrangeRelease.cell.row,
+          this.rearrangeRelease.elapsed,
+          1,
+          this.rearrangeRelease.startTerrace,
+        ).terrace;
+        const releaseT = ease(
+          this.rearrangeRelease.age / REARRANGE_RELEASE_DURATION,
+        );
+        startTerrace = THREE.MathUtils.lerp(base, 1, releaseT);
+        prevField = {
+          kind: "rearrange",
+          elapsed: this.rearrangeRelease.elapsed,
+          startTerrace: this.rearrangeRelease.startTerrace,
+          releaseT,
+          cell: { ...this.rearrangeRelease.cell },
+          previous: this.rearrangeRelease.prevField,
+          previousBlend: this.rearrangeRelease.prevFieldBlend,
+        };
+        if (
+          this.rearrangeRelease.elapsed < REARRANGE_SWAP_START &&
+          this.rearrangeRelease.startSwapElapsed !== null
+        ) {
+          startSwapElapsed = this.rearrangeRelease.startSwapElapsed;
+          startSwapOriginRow = this.rearrangeRelease.startSwapOriginRow;
+          startSwapScale =
+            this.rearrangeRelease.startSwapScale *
+            (1 -
+              ease(
+                (this.rearrangeRelease.elapsed -
+                  this.rearrangeRelease.startElapsed) /
+                  REARRANGE_LIGHT_EXIT_DURATION,
+              )) *
+            (1 - releaseT);
+        } else if (
+          this.rearrangeRelease.elapsed >= REARRANGE_SWAP_START &&
+          this.rearrangeRelease.elapsed <
+            REARRANGE_SWAP_START + REARRANGE_SWAP_DURATION
+        ) {
+          startSwapElapsed = this.rearrangeRelease.elapsed;
+          startSwapOriginRow = this.rearrangeRelease.cell.row;
+          startSwapScale = 1 - releaseT;
+        }
+      } else if (this.introRelease) {
+        const base = introField(0, this.introRelease.elapsed, 1).terrace;
+        const releaseT = ease(this.introRelease.age / INTRO_RELEASE_DURATION);
+        startTerrace = THREE.MathUtils.lerp(base, 1, releaseT);
+        prevField = {
+          kind: "intro",
+          elapsed: this.introRelease.elapsed,
+          startTerrace: 1,
+          releaseT,
+          cell: { ...this.introRelease.cell },
+        };
+      }
+    }
+    if (!this.navigatingDrag) this.cancelPointer();
+    this.setHover(null);
+    this.hoverLifts.clear();
+    this.hoverStickerCell = null;
+    if (this.hoverStickerGroup) this.hoverStickerGroup.visible = false;
+    this.finishIntro(true, true);
+    this.introRelease = null;
+    this.finishRearrange(true, true);
+    this.rearrangeRelease = null;
+    this.archiveMomentum = null;
+    for (const { group } of this.outgoing) {
+      this.releaseOutgoingGroup(group);
+    }
+    this.outgoing.length = 0;
+    this.pulses = [];
+    this.frozenPulses = [];
+    this.pendingPulse = null;
+    this.setDetailCardOpen(false);
+    this.detailDrawer = { value: 0, velocity: 0 };
+    this.detailCardScrollY = 0;
+    this.detailHoveredHotspot = null;
+    if (this.detailPulloutGroup) this.detailPulloutGroup.visible = false;
+
     const loc = fileLocation(target);
     this.selectedIndex = target;
     this.selectedSlot = loc.slot;
@@ -3959,6 +4394,60 @@ void main() {`,
     this.rotation = 0;
     this.targetRotation = 0;
     this.returnY = null;
+
+    if (useRearrange) {
+      const rowDelta = loc.row - prevSelectedRow;
+      const laneDelta = loc.lane - prevSelectedLane;
+      if (startSwapElapsed !== null) {
+        startSwapOriginRow += rowDelta;
+      }
+      shiftArchiveField(prevField, laneDelta, rowDelta);
+      const startElapsed = alreadyFlat
+        ? startSwapElapsed !== null && startSwapScale > 0
+          ? REARRANGE_SWAP_START - REARRANGE_LIGHT_EXIT_DURATION
+          : REARRANGE_PRESS_DURATION
+        : 0;
+      this.cardPhotoTokens.clear();
+      this.overviewBadgeDirty = false;
+      this.overviewBadgeFullDirty = false;
+      this.pendingOverviewBadgeRefresh = false;
+      const chosen = this.cellPosition(this.selectedCell);
+      this.columnCamera = { value: chosen.x, velocity: 0 };
+      this.rail = { value: SELECTED_ROW_ANCHOR_Z - chosen.z, velocity: 0 };
+      this.shoulder = { value: this.selectedCell.row, velocity: 0 };
+      this.laneFocus = { value: this.selectedCell.lane, velocity: 0 };
+      this.slotUnderlights.select(this.selectedCell, true);
+      this.slotUnderlights.setBarRow(
+        this.selectedCell.row + startBarRowOffset,
+      );
+      this.slotUnderlights.setIntroGain(startLightGain);
+      this.lift = { value: startLift, velocity: 0 };
+      this.rearrange = {
+        elapsed: startElapsed,
+        startElapsed,
+        started: false,
+        badgeCleared: alreadyFlat,
+        swapped: false,
+        fullLiftUnlocked: false,
+        startLift,
+        startTerrace,
+        startLightGain,
+        startBarRowOffset,
+        startSwapElapsed,
+        startSwapOriginRow,
+        startSwapScale,
+        prevField,
+        overrides: { photos: new Map(), stats: new Map() },
+      };
+      this.idleGain = 0;
+      this.lastInteraction = this.clock;
+      this.renderState.invalidate();
+      return;
+    }
+
+    if (this.detailStickerGroup) this.detailStickerGroup.visible = false;
+    this.flushReloadCachesAndBindSelected(target);
+    this.slotUnderlights.setIntroGain(1);
 
     if (this.loaded) {
       const chosen = this.cellPosition(this.selectedCell);
@@ -3976,9 +4465,6 @@ void main() {`,
         this.fixedDetailTargetPose = undefined;
         this.fixedDetailCameraBasis = undefined;
       }
-      if (this.isDetailBadgeActive()) this.ensureFullOverviewBadge(target);
-      else this.bindOverviewFullBadge(target);
-      this.redrawDetailSticker();
     }
     this.renderState.invalidate();
   }
@@ -3997,6 +4483,12 @@ void main() {`,
     options: { coverChanged?: boolean; statsChanged?: boolean } = {},
   ) {
     if (index < 0 || index >= records.length) return;
+    if (this.rearrange && !this.rearrange.swapped) {
+      if (options.coverChanged) this.rearrange.overrides.photos.delete(index);
+      if (options.statsChanged) this.rearrange.overrides.stats.delete(index);
+      this.pendingOverviewBadgeRefresh = true;
+      return;
+    }
     const cachedHeader = this.overviewHeaderCache.get(index);
     if (cachedHeader) {
       if (this.overviewBadgeUniform.value === cachedHeader.texture) {
@@ -4177,7 +4669,7 @@ void main() {`,
       this.overviewBadgeFullDirty = true;
     }
     if (index !== this.selectedIndex) return;
-    if (this.intro) {
+    if (this.intro || (this.rearrange && !this.rearrange.swapped)) {
       this.pendingOverviewBadgeRefresh = true;
       return;
     }
@@ -4241,6 +4733,11 @@ void main() {`,
     }
   }
   public setCardPhoto(src: string | null, index = this.selectedIndex) {
+    if (this.rearrange && !this.rearrange.swapped) {
+      const target = Math.max(0, Math.min(records.length - 1, Math.floor(index)));
+      this.rearrange.overrides.photos.set(target, src);
+      return;
+    }
     this.loadCardPhoto(src, index, true);
   }
 
@@ -4249,6 +4746,12 @@ void main() {`,
     index = this.selectedIndex,
   ) {
     const target = Math.max(0, Math.min(records.length - 1, Math.floor(index)));
+    if (this.rearrange && !this.rearrange.swapped) {
+      this.rearrange.overrides.stats.set(target, stats ? {
+        ...this.rearrange.overrides.stats.get(target), ...stats,
+      } : null);
+      return;
+    }
     if (!stats) {
       this.cardStatsOverrides.delete(target);
     } else {
@@ -4420,13 +4923,25 @@ void main() {`,
           entry[1].providerLoaded = false;
         }
       }
+      // The hover preview reuses the heading layout, so a late logo must
+      // invalidate any cached hover badge that was drawn without it.
+      for (const [hoverIndex, entry] of this.hoverBadgeCache) {
+        if (modelProvider(records[hoverIndex]?.en ?? "") !== provider) continue;
+        this.hoverBadgeCache.delete(hoverIndex);
+        if (this.hoverBadgeUniform.value === entry.texture) {
+          this.hoverBadgeUniform.value = this.hoverBadgeFallback;
+          this.hoverBadgeInstance.value = -1;
+        }
+        entry.texture.dispose();
+        if (this.hoverBadgeIndex === hoverIndex) this.hoverBadgeIndex = -1;
+      }
       if (modelProvider(records[this.selectedIndex]?.en ?? "") !== provider) {
         return;
       }
       if (this.selectedIndex === this.overviewBadgeFullIndex) {
         this.overviewBadgeFullDirty = true;
       }
-      if (this.intro) {
+      if (this.intro || (this.rearrange && !this.rearrange.swapped)) {
         this.pendingOverviewBadgeRefresh = true;
       } else if (this.isDetailBadgeActive()) {
         this.drawFullOverviewBadge(this.selectedIndex);
@@ -4525,7 +5040,7 @@ void main() {`,
     c.save();
     c.setTransform(HOVER_BADGE_SCALE, 0, 0, HOVER_BADGE_SCALE, 0, 0);
     c.clearRect(0, 0, OVERVIEW_BADGE_WIDTH, HOVER_BADGE_HEIGHT);
-    this.drawOverviewHeading(c, index, false);
+    this.drawOverviewHeading(c, index, true);
     c.restore();
     entry.texture.needsUpdate = true;
     this.hoverBadgeCache.set(index, entry);
@@ -4703,7 +5218,12 @@ void main() {`,
   }
 
   private flushOverviewBadge() {
-    if (this.intro || !this.overviewBadgeTexture) return;
+    if (
+      this.intro ||
+      (this.rearrange && !this.rearrange.swapped) ||
+      !this.overviewBadgeTexture
+    )
+      return;
     if (this.isDetailBadgeActive()) {
       if (
         !this.overviewBadgeDirty &&
@@ -5025,6 +5545,7 @@ void main() {`,
     );
   }
   private setHover(cell: ArchiveCell | null) {
+    if (this.rearrange) cell = null;
     if (
       (!cell && !this.hoverCell) ||
       (cell && this.hoverCell && sameCell(cell, this.hoverCell))
@@ -5198,6 +5719,11 @@ void main() {`,
           (e.clientX - r.left) / r.width - 0.5,
           (e.clientY - r.top) / r.height - 0.5,
         );
+        if (this.rearrange) {
+          this.setHover(null);
+          canvas.style.cursor = "grab";
+          return;
+        }
         const cell = this.pickCell(e.clientX, e.clientY);
         this.setHover(cell);
         canvas.style.cursor = cell ? "pointer" : "grab";
@@ -5278,6 +5804,7 @@ void main() {`,
       if (!this.archiveDrag.active) return;
       if (pending) {
         this.finishIntro();
+        this.finishRearrange();
         startTrack = { lane: this.columnCamera.value, row: this.rail.value };
       }
       this.setHover(null);
@@ -5527,6 +6054,7 @@ void main() {`,
         const direction = Math.sign(wheelTotal);
         wheelTotal -= direction * steps * 100;
         this.finishIntro();
+        this.finishRearrange();
         this.navigatingDrag = true;
         try {
           this.onNavigate?.("row", direction * steps);
@@ -5587,6 +6115,93 @@ void main() {`,
       this.introRelease.age += dt;
       if (this.introRelease.age >= INTRO_RELEASE_DURATION)
         this.introRelease = null;
+    }
+    if (this.rearrangeRelease) {
+      this.rearrangeRelease.age += dt;
+      if (this.rearrangeRelease.age >= REARRANGE_RELEASE_DURATION)
+        this.rearrangeRelease = null;
+    }
+    if (this.rearrange) {
+      if (this.rearrange.started) {
+        this.rearrange.elapsed += dt;
+      } else {
+        this.rearrange.started = true;
+      }
+      this.lastInteraction = time;
+      if (!this.rearrange.swapped) {
+        const exitU = Math.max(
+          0,
+          Math.min(1, this.rearrange.elapsed / REARRANGE_LIGHT_EXIT_DURATION),
+        );
+        const exitSlide = exitU ** 3;
+        const exitFade = ease(
+          (this.rearrange.elapsed - REARRANGE_LIGHT_EXIT_FADE_START) /
+            REARRANGE_LIGHT_EXIT_FADE_DURATION,
+        );
+        this.slotUnderlights.setBarRow(
+          this.selectedCell.row +
+            this.rearrange.startBarRowOffset * (1 - exitSlide) -
+            REARRANGE_LIGHT_EXIT_OFFSET * exitSlide,
+        );
+        this.slotUnderlights.setIntroGain(
+          this.rearrange.startLightGain * (1 - exitFade),
+        );
+        if (
+          !this.rearrange.badgeCleared &&
+          this.rearrange.elapsed >= REARRANGE_BADGE_CLEAR_TIME
+        ) {
+          this.rearrange.badgeCleared = true;
+          this.overviewBadgeUniform.value =
+            this.hoverBadgeFallback ?? this.overviewBadgeTexture;
+          this.overviewBadgeHeightFraction.value = 1;
+          if (this.detailStickerGroup) this.detailStickerGroup.visible = false;
+        }
+        if (this.rearrange.elapsed >= REARRANGE_SWAP_START) {
+          this.rearrange.swapped = true;
+          this.flushReloadCachesAndBindSelected(this.selectedIndex, this.rearrange.overrides);
+          this.slotUnderlights.setIntroGain(0);
+          this.slotUnderlights.setBarRow(
+            this.selectedCell.row - REARRANGE_BAR_START_OFFSET,
+          );
+        }
+      }
+      if (this.rearrange.swapped) {
+        if (this.rearrange.elapsed < REARRANGE_LIGHT_START) {
+          this.slotUnderlights.setIntroGain(0);
+          this.slotUnderlights.setBarRow(
+            this.selectedCell.row - REARRANGE_BAR_START_OFFSET,
+          );
+        } else {
+          const u = Math.max(
+            0,
+            Math.min(
+              1,
+              (this.rearrange.elapsed - REARRANGE_LIGHT_START) /
+                REARRANGE_LIGHT_DURATION,
+            ),
+          );
+          const remain = (1 - u) ** 3;
+          this.slotUnderlights.setIntroGain(
+            ease(
+              (this.rearrange.elapsed - REARRANGE_LIGHT_START) /
+                REARRANGE_LIGHT_FADE_IN,
+            ),
+          );
+          this.slotUnderlights.setBarRow(
+            this.selectedCell.row - REARRANGE_BAR_START_OFFSET * remain,
+          );
+        }
+        if (
+          !this.rearrange.fullLiftUnlocked &&
+          this.slotUnderlights.directFor(this.selectedCell) >=
+            INTRO_FULL_LIFT_THRESHOLD
+        ) {
+          this.rearrange.fullLiftUnlocked = true;
+        }
+      }
+      if (this.rearrange.elapsed >= REARRANGE_TOTAL_DURATION) {
+        this.finishRearrange();
+      }
     }
     if (this.intro) {
       if (this.intro.started) {
@@ -5671,7 +6286,7 @@ void main() {`,
     }
     const hoverLift = (cell: ArchiveCell) =>
       this.hoverLifts.get(cellKey(cell)) ?? 0;
-    if (this.canBrowse() && !this.intro && this.loaded) {
+    if (this.canBrowse() && !this.intro && !this.rearrange && this.loaded) {
       if (this.hoverCell && !sameCell(this.hoverCell, this.selectedCell)) {
         this.hoverStickerCell = { ...this.hoverCell };
       } else if (
@@ -5776,6 +6391,11 @@ void main() {`,
     const introRelease = this.introRelease
       ? ease(this.introRelease.age / INTRO_RELEASE_DURATION)
       : 0;
+    const rearrangeFieldState = this.rearrange ?? this.rearrangeRelease;
+    const rearrangeOrigin = this.rearrangeRelease?.cell ?? this.selectedCell;
+    const rearrangeReleaseT = this.rearrangeRelease
+      ? ease(this.rearrangeRelease.age / REARRANGE_RELEASE_DURATION)
+      : 0;
     const calculateField = (row: number, lane: number) => {
       const breathing =
         idleWave(
@@ -5861,6 +6481,39 @@ void main() {`,
           crest * (1 - introRelease) +
           pulseHeight
         );
+      } else if (rearrangeFieldState) {
+        const rightOffset =
+          (lane - rearrangeOrigin.lane) * COLUMN_SPACING * OVERVIEW_RIGHT_X +
+          (row - rearrangeOrigin.row) * ROW_SPACING * OVERVIEW_RIGHT_Z;
+        const terraceTarget = overviewSettling * columnWave;
+        let { crest, terrace } = rearrangeField(
+          rightOffset,
+          row,
+          rearrangeOrigin.row,
+          rearrangeFieldState.elapsed,
+          terraceTarget,
+          rearrangeFieldState.startTerrace,
+        );
+        const prevField = rearrangeFieldState.prevField;
+        const blend = this.rearrange
+          ? ease((this.rearrange.elapsed - this.rearrange.startElapsed) / REARRANGE_FOLD_START)
+          : this.rearrangeRelease!.prevFieldBlend;
+        if (prevField && blend < 1) {
+          const prevSample = sampleArchiveField(prevField, row, lane, terraceTarget);
+          terrace = THREE.MathUtils.lerp(prevSample.terrace, terrace, blend);
+          crest = THREE.MathUtils.lerp(prevSample.crest, crest, blend);
+        }
+        const terraceWeight = THREE.MathUtils.lerp(
+          terrace,
+          1,
+          rearrangeReleaseT,
+        );
+        return (
+          terraceTarget * terraceWeight +
+          breathing * planeTransition * terraceWeight +
+          crest * (1 - rearrangeReleaseT) +
+          pulseHeight
+        );
       }
       return (
         overviewSettling * columnWave +
@@ -5881,9 +6534,27 @@ void main() {`,
       return value;
     };
     const selectedBase = chosen.y + field(selectedRow, selectedLane);
-    const introLiftScale = !this.intro || this.intro.fullLiftUnlocked ? 1 : 0;
+    const introLiftScale =
+      (!this.intro || this.intro.fullLiftUnlocked) &&
+      (!this.rearrange || this.rearrange.fullLiftUnlocked)
+        ? 1
+        : 0;
     if (this.returnY !== null && this.rotation !== 0) {
       this.lift.value = this.returnY - selectedBase;
+      this.lift.velocity = 0;
+    } else if (
+      this.rearrange &&
+      !this.rearrange.swapped &&
+      !this.targetDetail
+    ) {
+      this.returnY = null;
+      this.lift.value =
+        this.rearrange.startLift *
+        (1 -
+          ease(
+            (this.rearrange.elapsed - REARRANGE_LIFT_RETURN_START) /
+              REARRANGE_LIFT_RETURN_DURATION,
+          ));
       this.lift.velocity = 0;
     } else {
       this.returnY = null;
@@ -6014,7 +6685,7 @@ void main() {`,
         damp(o.lift, 0, rate, dt);
       }
       o.group.position.set(
-        p.x - trackX,
+        p.x - trackX + this.currentRearrangeShiftX(o.cell.row),
         baseY +
           o.lift.value +
           OVERVIEW_VISUAL_LIFT *
@@ -6068,8 +6739,9 @@ void main() {`,
         this.pendingPulse = null;
       }
     }
+    const selectedShiftX = this.currentRearrangeShiftX(selectedRow);
     this.model.position.set(
-      chosen.x - trackX,
+      chosen.x - trackX + selectedShiftX,
       chosen.y +
         field(selectedRow, selectedLane) +
         this.lift.value +
@@ -6620,7 +7292,7 @@ void main() {`,
       fog.far,
       trackX,
       entryZ + this.rail.value,
-      false,
+      Boolean(this.rearrange || this.rearrangeRelease),
     );
     this.hiddenCellKeys.clear();
     for (const o of this.outgoing) this.hiddenCellKeys.add(cellKey(o.cell));
@@ -6654,10 +7326,21 @@ void main() {`,
       );
     }
     let hoverStickerFound = false;
+    const useRearrangeOffsets = Boolean(this.rearrange || this.rearrangeRelease);
+    if (useRearrangeOffsets) this.rearrangeRowOffsets.clear();
     for (const cell of this.cells) {
       const { row, lane } = cell;
       if (this.hiddenCellKeys.has(cellKey(cell))) continue;
-      const x = (lane - 2) * COLUMN_SPACING - trackX;
+      let shiftX = 0;
+      if (useRearrangeOffsets) {
+        let cached = this.rearrangeRowOffsets.get(row);
+        if (cached === undefined) {
+          cached = this.currentRearrangeShiftX(row);
+          this.rearrangeRowOffsets.set(row, cached);
+        }
+        shiftX = cached;
+      }
+      const x = (lane - 2) * COLUMN_SPACING - trackX + shiftX;
       const y = -4.6 + field(row, lane) + hoverLift(cell);
       const z = (row - 15.5) * ROW_SPACING + entryZ + this.rail.value;
       if (!this.visibility.intersects(x, y, z)) continue;
@@ -6918,6 +7601,8 @@ void main() {`,
         ...this.overviewAreaLight.position.toArray(),
         this.overviewAreaLight.intensity,
         this.intro?.elapsed ?? -1,
+        this.rearrange?.elapsed ?? -1,
+        this.rearrangeRelease?.age ?? -1,
         ...this.light.position.toArray(),
         this.light.intensity,
         ...this.light.target.position.toArray(),
@@ -7253,6 +7938,26 @@ void main() {`,
         ? {
             elapsed: Math.round(this.intro.elapsed * 1000) / 1000,
             fullLiftUnlocked: this.intro.fullLiftUnlocked,
+          }
+        : null,
+      rearrange: this.rearrange
+        ? {
+            elapsed: Math.round(this.rearrange.elapsed * 1000) / 1000,
+            phase:
+              this.rearrange.elapsed < REARRANGE_SWAP_START
+                ? ("press" as const)
+                : this.rearrange.elapsed <
+                    REARRANGE_SWAP_START + REARRANGE_SWAP_DURATION
+                  ? ("swap" as const)
+                  : this.rearrange.elapsed < REARRANGE_LIGHT_START
+                    ? ("rise" as const)
+                    : ("light" as const),
+            swapped: this.rearrange.swapped,
+            fullLiftUnlocked: this.rearrange.fullLiftUnlocked,
+            swapShiftX:
+              Math.round(
+                this.currentRearrangeShiftX(this.selectedCell.row) * 1000,
+              ) / 1000,
           }
         : null,
     };
