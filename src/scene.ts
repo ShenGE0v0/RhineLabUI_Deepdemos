@@ -53,10 +53,6 @@ import {
   COVER_LOCAL_X,
   COVER_LOCAL_Y,
   COVER_W,
-  PULLOUT_CANVAS_H,
-  PULLOUT_CANVAS_W,
-  PULLOUT_CARD_H,
-  PULLOUT_CARD_W,
   STICKER_CANVAS_H,
   STICKER_CANVAS_W,
   STICKER_H,
@@ -67,12 +63,12 @@ import {
   TOGGLE_LOCAL_X,
   TOGGLE_LOCAL_Y,
   drawDetailToggleTrigger,
+  drawDetailUnderlayCard,
   drawIndustrialDieCutSticker,
-  drawPulloutDetailCard,
   drawStandaloneDetailToggle,
   hitTestCoverFace,
   hitTestDetailFace,
-  hitTestPulloutCard,
+  hitTestDetailUnderlayCard,
   hitTestStickerFace,
   type DetailHotspot,
   type DetailSurfaceState,
@@ -246,7 +242,6 @@ import {
   buildDetailStickerMesh,
   buildDetailToggleMesh,
   buildHoverStickerMesh,
-  buildPulloutCardMesh,
   createDetailSurfaceTexture,
   deformStickerGeometry,
   stickerCornerAt,
@@ -582,8 +577,8 @@ export class ArchiveScene {
       window.clearTimeout(this.detailCopiedTimer);
       this.detailCopiedTimer = 0;
     }
-    this.detailPulloutTexture = undefined;
-    this.detailPulloutGroup = undefined;
+    this.detailUnderlayTexture?.dispose();
+    this.detailUnderlayTexture = undefined;
     this.detailPulloutLayout = null;
     this.detailStickerTexture = undefined;
     this.detailStickerBackTexture = undefined;
@@ -615,6 +610,7 @@ export class ArchiveScene {
     this.detailCoverFrontMat = undefined;
     this.detailCoverBackMat = undefined;
     this.detailCoverShadowMat = undefined;
+    this.resetCoverDissolveToVisible();
     this.detailCoverBoundIndex = -1;
     this.detailCoverFullIndex = -1;
     this.detailCoverFullDirty = true;
@@ -1214,9 +1210,8 @@ export class ArchiveScene {
   private detailCardScrollY = 0;
   private detailCopiedRecord?: ArchiveRecord;
   private detailCopiedTimer = 0;
-  private detailPulloutGroup?: THREE.Group;
-  private detailPulloutCanvas = document.createElement("canvas");
-  private detailPulloutTexture?: THREE.CanvasTexture;
+  private detailUnderlayCanvas = document.createElement("canvas");
+  private detailUnderlayTexture?: THREE.CanvasTexture;
   private detailPulloutLayout: PulloutCardLayout | null = null;
   private detailStickerGroup?: THREE.Group;
   private detailStickerGeom?: THREE.PlaneGeometry;
@@ -1250,6 +1245,9 @@ export class ArchiveScene {
   private detailCoverFrontMat?: THREE.MeshPhysicalMaterial;
   private detailCoverBackMat?: THREE.MeshPhysicalMaterial;
   private detailCoverShadowMat?: THREE.MeshBasicMaterial;
+  private readonly detailCoverDissolveProgress = { value: 0 };
+  private detailCoverDissolveMode: "visible" | "hide" | "hidden" | "reveal" =
+    "visible";
   private detailCoverFullIndex = -1;
   private detailCoverFullDirty = true;
   private detailCoverDirty = true;
@@ -1294,10 +1292,6 @@ export class ArchiveScene {
   private readonly hoverStickerScale = new THREE.Vector3();
   private readonly detailPickPlane = new THREE.Plane();
   private readonly detailPickPoint = new THREE.Vector3();
-  private readonly detailClipPlane = new THREE.Plane(
-    new THREE.Vector3(1, 0, 0),
-    -2.495,
-  );
   private labelMark = new Image();
   private motion: MotionPreferences = fullMotion();
   private quality = normalizeQuality(undefined);
@@ -1323,7 +1317,6 @@ export class ArchiveScene {
       alpha: false,
       powerPreference: "high-performance",
     });
-    this.renderer.localClippingEnabled = true;
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     this.renderer.setPixelRatio(
       Math.min(devicePixelRatio, 1.5) *
@@ -1365,6 +1358,13 @@ export class ArchiveScene {
         this.shadowState.invalidate();
         this.shadowStale = false;
         this.shadowTick = 0;
+      },
+      { signal: this.inputEvents.signal },
+    );
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.hidden) this.updateCoverDissolve(0, true);
       },
       { signal: this.inputEvents.signal },
     );
@@ -1673,7 +1673,6 @@ export class ArchiveScene {
     }
     this.model.updateMatrixWorld(true);
     this.modelBounds.setFromObject(this.model);
-    this.initPulloutCardMesh();
     this.initDetailStickerMesh();
     this.initDetailCoverMesh();
     this.initHoverStickerMesh();
@@ -1686,17 +1685,6 @@ export class ArchiveScene {
     this.flushDetailCover();
   }
 
-  private initPulloutCardMesh() {
-    if (this.detailPulloutGroup) return;
-    const built = buildPulloutCardMesh(
-      this.detailPulloutCanvas,
-      this.renderer.capabilities.getMaxAnisotropy(),
-      this.detailClipPlane,
-    );
-    this.detailPulloutTexture = built.texture;
-    this.detailPulloutGroup = built.group;
-    this.scene.add(built.group);
-  }
   private initDetailStickerMesh() {
     if (this.detailStickerGroup) return;
     const built = buildDetailStickerMesh(
@@ -1725,9 +1713,12 @@ export class ArchiveScene {
     if (this.detailCoverGroup) return;
     const built = buildDetailCoverMesh(
       this.detailCoverCanvas,
+      this.detailUnderlayCanvas,
       this.renderer.capabilities.getMaxAnisotropy(),
+      this.detailCoverDissolveProgress,
     );
     this.detailCoverTexture = built.coverTex;
+    this.detailUnderlayTexture = built.underlayTex;
     this.detailCoverBackTexture = built.backTex;
     this.detailCoverShadowTexture = built.shadowTex;
     this.detailCoverFrontMat = built.frontMat;
@@ -1735,6 +1726,34 @@ export class ArchiveScene {
     this.detailCoverShadowMat = built.shadowMat;
     this.detailCoverGroup = built.group;
     this.scene.add(built.group);
+  }
+  private resetCoverDissolveToVisible() {
+    this.detailCoverDissolveMode = "visible";
+    this.detailCoverDissolveProgress.value = 0;
+  }
+  private updateCoverDissolve(dt: number, immediate: boolean) {
+    const showUnderlay =
+      this.targetDetail > 0 &&
+      this.detailDrawerOpen &&
+      !this.usePortraitDetailSheet();
+    let progress = this.detailCoverDissolveProgress.value;
+    if (immediate || !this.targetDetail) {
+      progress = showUnderlay ? 1 : 0;
+    } else if (showUnderlay) {
+      progress = clamp01(progress + (dt * 1000) / MIST_HIDE_DURATION_MS);
+    } else {
+      progress = clamp01(progress - (dt * 1000) / MIST_RETURN_DURATION_MS);
+    }
+    this.detailCoverDissolveProgress.value = progress;
+    const nextMode = showUnderlay
+      ? progress === 1 ? "hidden" : "hide"
+      : progress === 0 ? "visible" : "reveal";
+    if (nextMode !== this.detailCoverDissolveMode) {
+      this.detailCoverDissolveMode = nextMode;
+      if (nextMode === "visible" || nextMode === "hidden") {
+        this.detailHoverRefreshPending = true;
+      }
+    }
   }
   private bindCoverFrontTexture(texture: THREE.CanvasTexture) {
     if (!this.detailCoverFrontMat) return;
@@ -2085,8 +2104,8 @@ export class ArchiveScene {
       interactive,
     };
   }
-  private redrawPulloutCard() {
-    if (!this.detailPulloutTexture || !this.loaded) return;
+  private redrawDetailUnderlayCard() {
+    if (!this.detailUnderlayTexture || !this.loaded) return;
     const index = this.selectedIndex;
     const record = this.data.records[index];
     const stats: Required<ArchiveCardStats> = {
@@ -2096,18 +2115,16 @@ export class ArchiveScene {
       ...record?.stats,
       ...this.cardStatsOverrides.get(index),
     };
-    const logo = this.getModelProviderLogo(record?.en ?? "");
-    this.detailPulloutLayout = drawPulloutDetailCard(
-      this.detailPulloutCanvas,
+    this.detailPulloutLayout = drawDetailUnderlayCard(
+      this.detailUnderlayCanvas,
       record,
-      logo,
       stats,
       this.currentDetailSurfaceState(this.isDetailBadgeActive()),
     );
     if (this.detailCardScrollY > this.detailPulloutLayout.maxScroll) {
       this.detailCardScrollY = this.detailPulloutLayout.maxScroll;
     }
-    this.detailPulloutTexture.needsUpdate = true;
+    this.detailUnderlayTexture.needsUpdate = true;
     this.renderState.invalidate();
   }
   private scrollDetailCard(delta: number) {
@@ -2115,7 +2132,7 @@ export class ArchiveScene {
     const next = THREE.MathUtils.clamp(this.detailCardScrollY + delta, 0, maxScroll);
     if (next === this.detailCardScrollY) return;
     this.detailCardScrollY = next;
-    this.redrawPulloutCard();
+    this.redrawDetailUnderlayCard();
   }
   private setDetailHover(next: DetailHotspot | null) {
     if (next === this.detailHoveredHotspot) return;
@@ -2135,6 +2152,8 @@ export class ArchiveScene {
         h === "rating" ||
         h === "downloads" ||
         h === "comments";
+      const isUnderlayHotspot = (h: DetailHotspot | null) =>
+        h === "card-copy-prompt" || h === "card-open-source";
       if (isStickerHotspot(prev) || isStickerHotspot(next)) {
         this.redrawDetailSticker();
       }
@@ -2149,8 +2168,8 @@ export class ArchiveScene {
       if (isFaceStatHotspot(prev) || isFaceStatHotspot(next)) {
         this.drawFullDetailCover(this.selectedIndex);
       }
-      if (this.detailDrawerOpen || this.detailDrawer.value > 0.01) {
-        this.redrawPulloutCard();
+      if (isUnderlayHotspot(prev) || isUnderlayHotspot(next)) {
+        this.redrawDetailUnderlayCard();
       }
       this.renderState.invalidate();
     }
@@ -2168,8 +2187,24 @@ export class ArchiveScene {
     this.detailDrawerOpen = next;
     this.lastInteraction = this.clock;
     if (next) {
-      this.redrawPulloutCard();
+      if (
+        this.detailHoveredHotspot === "cover" ||
+        this.detailHoveredHotspot === "rating" ||
+        this.detailHoveredHotspot === "downloads" ||
+        this.detailHoveredHotspot === "comments"
+      ) {
+        this.setDetailHover(null);
+      }
+      this.redrawDetailUnderlayCard();
+    } else if (
+      this.detailHoveredHotspot === "card-body" ||
+      this.detailHoveredHotspot === "card-copy-prompt" ||
+      this.detailHoveredHotspot === "card-open-source" ||
+      this.detailHoveredHotspot === "card-close"
+    ) {
+      this.setDetailHover(null);
     }
+    this.updateCoverDissolve(0, !this.motion.surfaceTransitions || document.hidden);
     this.handleDetailToggleOpenChange(prev, next);
     if (!this.motion.detailTransition) {
       this.detailDrawer = { value: next ? 1 : 0, velocity: 0 };
@@ -2192,8 +2227,11 @@ export class ArchiveScene {
     const redraw = () => {
       if (!this.isDetailBadgeActive()) return;
       this.redrawDetailSticker();
-      if (this.detailDrawerOpen || this.detailDrawer.value > 0.01) {
-        this.redrawPulloutCard();
+      if (
+        this.detailDrawerOpen ||
+        this.detailCoverDissolveMode !== "visible"
+      ) {
+        this.redrawDetailUnderlayCard();
       }
     };
     this.detailCopiedRecord = record;
@@ -2244,44 +2282,6 @@ export class ArchiveScene {
       (-(clientY - r.top) / r.height) * 2 + 1,
     );
     this.raycaster.setFromCamera(this.cursor, this.camera);
-
-    if (
-      this.detailDrawerOpen &&
-      this.detailPulloutGroup?.visible &&
-      this.detailDrawer.value > 0.15 &&
-      this.detailPulloutLayout
-    ) {
-      this.detailPulloutGroup.updateMatrixWorld(true);
-      if (
-        Math.abs(this.detailPulloutGroup.matrixWorld.determinant()) >= 1e-12
-      ) {
-        this.pickInvMatrix.copy(this.detailPulloutGroup.matrixWorld).invert();
-        this.pickLocalRay
-          .copy(this.raycaster.ray)
-          .applyMatrix4(this.pickInvMatrix);
-        this.detailPickPlane.set(new THREE.Vector3(0, 0, 1), -0.003);
-        if (
-          this.pickLocalRay.direction.z < -0.15 &&
-          this.pickLocalRay.intersectPlane(
-            this.detailPickPlane,
-            this.detailPickPoint,
-          ) &&
-          Math.abs(this.detailPickPoint.x) <= PULLOUT_CARD_W / 2 &&
-          Math.abs(this.detailPickPoint.y) <= PULLOUT_CARD_H / 2
-        ) {
-          const cx =
-            ((this.detailPickPoint.x + PULLOUT_CARD_W / 2) / PULLOUT_CARD_W) *
-            PULLOUT_CANVAS_W;
-          const cy =
-            ((PULLOUT_CARD_H / 2 - this.detailPickPoint.y) / PULLOUT_CARD_H) *
-            PULLOUT_CANVAS_H;
-          this.detailPickPoint.applyMatrix4(this.detailPulloutGroup.matrixWorld);
-          if (this.detailClipPlane.distanceToPoint(this.detailPickPoint) >= 0) {
-            return hitTestPulloutCard(cx, cy, this.detailPulloutLayout) ?? "card-body";
-          }
-        }
-      }
-    }
 
     if (this.detailStickerGroup && this.detailStickerGroup.visible) {
       this.detailStickerGroup.updateMatrixWorld(true);
@@ -2346,8 +2346,22 @@ export class ArchiveScene {
           const cy =
             ((COVER_H / 2 - this.detailPickPoint.y) / COVER_H) *
             COVER_CANVAS_H;
-          const coverHit = hitTestCoverFace(cx, cy, this.lastShowcaseStatRects);
-          if (coverHit) return coverHit;
+          if (
+            this.detailDrawerOpen &&
+            this.detailCoverDissolveMode === "hidden" &&
+            !this.usePortraitDetailSheet() &&
+            this.detailPulloutLayout
+          ) {
+            return hitTestDetailUnderlayCard(cx, cy, this.detailPulloutLayout);
+          }
+          if (
+            !this.detailDrawerOpen &&
+            this.detailCoverDissolveMode === "visible"
+          ) {
+            const coverHit = hitTestCoverFace(cx, cy, this.lastShowcaseStatRects);
+            if (coverHit) return coverHit;
+          }
+          return null;
         }
       }
     }
@@ -2498,6 +2512,7 @@ export class ArchiveScene {
     this.detailHoverRefreshPending = false;
     if (mode !== "detail") {
       this.setDetailCardOpen(false);
+      this.resetCoverDissolveToVisible();
       this.detailCardScrollY = 0;
       this.setDetailHover(null);
       this.detailToggleSwitchActive = false;
@@ -2570,6 +2585,7 @@ export class ArchiveScene {
           this.detailHoveredHotspot === "toggle-detail",
         );
       }
+      this.updateCoverDissolve(0, true);
     }
     this.motion = { ...value };
   }
@@ -2606,7 +2622,7 @@ export class ArchiveScene {
       this.overviewBadgeTexture,
       this.labelTexture,
       this.hoverBadgeFallback,
-      this.detailPulloutTexture,
+      this.detailUnderlayTexture,
       this.detailStickerTexture,
       this.detailStickerBackTexture,
       this.detailStickerShadowTexture,
@@ -2817,6 +2833,7 @@ export class ArchiveScene {
     }
     if (indexChanged) {
       this.setDetailCardOpen(false);
+      this.resetCoverDissolveToVisible();
       this.detailCardScrollY = 0;
       this.detailHoveredHotspot = null;
       this.overviewBadgeFullAfter = this.clock + OVERVIEW_BADGE_SETTLE_SECONDS;
@@ -2839,6 +2856,7 @@ export class ArchiveScene {
     this.cardPhotoTokens.clear();
     this.cardStatsOverrides.clear();
     this.detailPulloutLayout = null;
+    this.resetCoverDissolveToVisible();
     for (let corner = 0; corner < this.detailStickerCornerPeel.length; corner++) {
       const spring = this.detailStickerCornerPeel[corner];
       spring.value = corner === STICKER_REST_CORNER ? 0.24 : 0;
@@ -3091,10 +3109,10 @@ export class ArchiveScene {
     this.frozenPulses = [];
     this.pendingPulse = null;
     this.setDetailCardOpen(false);
+    this.resetCoverDissolveToVisible();
     this.detailDrawer = { value: 0, velocity: 0 };
     this.detailCardScrollY = 0;
     this.detailHoveredHotspot = null;
-    if (this.detailPulloutGroup) this.detailPulloutGroup.visible = false;
 
     const loc = this.data.fileLocation(target);
     this.selectedIndex = target;
@@ -3254,9 +3272,9 @@ export class ArchiveScene {
       this.redrawDetailSticker();
       if (
         this.isDetailBadgeActive() &&
-        (this.detailDrawerOpen || this.detailDrawer.value > 0.01)
+        (this.detailDrawerOpen || this.detailCoverDissolveMode !== "visible")
       ) {
-        this.redrawPulloutCard();
+        this.redrawDetailUnderlayCard();
       }
     }
     this.renderState.invalidate();
@@ -3350,6 +3368,9 @@ export class ArchiveScene {
     if (this.isDetailBadgeActive()) {
       this.drawFullOverviewBadge(index);
       this.drawFullDetailCover(index);
+      if (this.detailDrawerOpen || this.detailCoverDissolveMode !== "visible") {
+        this.redrawDetailUnderlayCard();
+      }
       this.overviewBadgeDirty = false;
       this.renderState.invalidate();
     } else if (forceFull || this.clock >= this.overviewBadgeFullAfter) {
@@ -3507,8 +3528,11 @@ export class ArchiveScene {
         this.pendingOverviewBadgeRefresh = true;
       } else if (this.isDetailBadgeActive()) {
         this.drawFullOverviewBadge(this.selectedIndex);
-        if (this.detailDrawerOpen || this.detailDrawer.value > 0.01) {
-          this.redrawPulloutCard();
+        if (
+          this.detailDrawerOpen ||
+          this.detailCoverDissolveMode !== "visible"
+        ) {
+          this.redrawDetailUnderlayCard();
         }
         this.overviewBadgeDirty = false;
         this.renderState.invalidate();
@@ -4760,8 +4784,8 @@ export class ArchiveScene {
       }
       this.detailStickerPeelScratch[corner] = spring.value;
     }
-    if (this.detailDrawer.value > 0.002 && !this.detailPulloutLayout) {
-      this.redrawPulloutCard();
+    if (this.detailDrawerOpen && !this.detailPulloutLayout) {
+      this.redrawDetailUnderlayCard();
     }
     const detail = this.detail;
     const selectedVisualLift = this.overviewVisualLift();
@@ -4879,33 +4903,7 @@ export class ArchiveScene {
       this.rotation,
       0,
     );
-    if (this.detailPulloutGroup) {
-      const t = THREE.MathUtils.clamp(this.detailDrawer.value, 0, 1);
-      if (t < 0.002 || this.usePortraitDetailSheet()) {
-        this.detailPulloutGroup.visible = false;
-      } else {
-        this.model.updateMatrixWorld();
-        this.detailClipPlane
-          .set(new THREE.Vector3(1, 0, 0), -2.495)
-          .applyMatrix4(this.model.matrixWorld);
-        this.detailPulloutGroup.visible = true;
-        this.detailPulloutGroup.position
-          .set(
-            THREE.MathUtils.lerp(0.45, 4.68, t),
-            1.85,
-            THREE.MathUtils.lerp(
-              0.0,
-              0.012,
-              THREE.MathUtils.smoothstep(t, 0.55, 1),
-            ),
-          )
-          .applyMatrix4(this.model.matrixWorld);
-        this.detailPulloutGroup.quaternion.copy(this.model.quaternion);
-        this.detailPulloutGroup.rotateY(
-          -0.045 * THREE.MathUtils.smoothstep(t, 0.4, 1),
-        );
-      }
-    }
+    this.updateCoverDissolve(dt, !this.motion.surfaceTransitions || document.hidden);
     if (this.detailStickerGroup) {
       const showSticker =
         this.loaded &&
@@ -5004,6 +5002,16 @@ export class ArchiveScene {
           .set(COVER_LOCAL_X, COVER_LOCAL_Y, this.glassFrontZ + STICKER_PLATE_LIFT)
           .applyMatrix4(this.model.matrixWorld);
         this.detailCoverGroup.quaternion.copy(this.model.quaternion);
+
+        if (
+          this.targetDetail > 0 &&
+          !this.usePortraitDetailSheet() &&
+          (this.detailDrawerOpen || this.detailCoverDissolveMode !== "visible") &&
+          !this.detailPulloutLayout
+        ) {
+          this.redrawDetailUnderlayCard();
+        }
+
         const slotLight = THREE.MathUtils.clamp(
           selectedDirectLight * this.overviewSlotLightGain.value,
           0,
@@ -5265,7 +5273,9 @@ export class ArchiveScene {
           z: this.model.position.z,
           aspect: this.container.clientWidth / this.container.clientHeight,
           height: this.container.clientHeight,
-          drawer: Math.round(this.detailDrawer.value * 1000) / 1000,
+          drawer: this.usePortraitDetailSheet()
+            ? Math.round(this.detailDrawer.value * 1000) / 1000
+            : 0,
           portraitSheet: this.usePortraitDetailSheet(),
         }
       : undefined;
@@ -5940,6 +5950,12 @@ export class ArchiveScene {
         state: this.detailToggleMode,
         visibility: Math.round(this.detailToggleVisibility * 1000) / 1000,
         switching: this.detailToggleSwitchActive,
+      },
+      coverDissolve: {
+        state: this.detailCoverDissolveMode,
+        visibility:
+          Math.round((1 - easeOutQuad(this.detailCoverDissolveProgress.value)) * 1000) /
+          1000,
       },
       returnPhase: this.returnY !== null ? "aligning" : "lowering",
       extraction: Math.round(this.lift.value * 1000) / 1000,

@@ -175,6 +175,7 @@ export function executeSceneRenderPass(
         mistDissolve?.uProgress.value ?? 0,
         mistDissolve?.uHiding.value ?? 0,
         mistDissolve?.uModeSwitch.value ?? 0,
+        object.userData.coverDissolveProgress?.value ?? 0,
         stickerPeel?.value.x ?? 0,
         stickerPeel?.value.y ?? 0,
         stickerPeel?.value.z ?? 0,

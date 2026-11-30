@@ -41,7 +41,7 @@ export interface DetailSurfaceState {
 
 export interface PulloutCardLayout {
   maxScroll: number;
-  closeRect: RectBox;
+  closeRect: RectBox | null;
   copyPromptRect: RectBox | null;
   openSourceRect: RectBox | null;
   bodyRect: RectBox;
@@ -116,12 +116,6 @@ export const STICKER_COPY_BTN_RECT: RectBox = {
   w: STICKER_COPY_BTN_W,
   h: STICKER_COPY_HIT_BOTTOM - STICKER_COPY_HIT_TOP,
 };
-
-export const PULLOUT_CANVAS_W = 1640;
-export const PULLOUT_CANVAS_H = 1352;
-export const PULLOUT_CARD_W = 4.1;
-export const PULLOUT_CARD_H = 3.38;
-export const PULLOUT_CARD_D = 0.024;
 
 function inRect(
   x: number,
@@ -879,170 +873,181 @@ export function hitTestDetailFace(
 }
 
 /**
- * Renders the physical warm cotton-paper pull-out card slid out from the right
- * edge of the cassette. Pure borderless typography on warm paper, returning
- * exact scrollable bounds & dynamic button hit rects.
+ * Renders the warm archival cotton-paper detail card seated directly beneath
+ * the lower showcase photo sticker (`COVER_CANVAS_W × COVER_CANVAS_H`).
+ * Revealed when the photo sticker dissolves away via mist-etch animation.
  */
-export function drawPulloutDetailCard(
+export function drawDetailUnderlayCard(
   canvas: HTMLCanvasElement,
   record: ArchiveRecord | undefined,
-  providerLogo: HTMLImageElement | undefined,
   stats: Required<ArchiveCardStats>,
   state: DetailSurfaceState,
 ): PulloutCardLayout {
   const c = canvas.getContext("2d", { willReadFrequently: true });
-  const padX = 88;
-  const closeRect: RectBox = {
-    x: PULLOUT_CANVAS_W - 220,
-    y: 54,
-    w: 140,
-    h: 48,
-  };
+  const w = COVER_CANVAS_W;
+  const h = COVER_CANVAS_H;
+  const innerX = COVER_PAD;
+  const innerY = COVER_PAD;
+  const innerW = w - COVER_PAD * 2;
+  const innerH = h - COVER_PAD * 2;
+  const padX = COVER_PAD + 54;
+  const headerBottomY = COVER_PAD + 90;
+  const footerTopY = h - COVER_PAD - 56;
+  const contentW = w - padX * 2;
   const bodyRect: RectBox = {
     x: padX,
-    y: 356,
-    w: PULLOUT_CANVAS_W - padX * 2,
-    h: PULLOUT_CANVAS_H - 356 - 116,
+    y: headerBottomY + 18,
+    w: contentW,
+    h: footerTopY - (headerBottomY + 18) - 12,
   };
   const fallback: PulloutCardLayout = {
     maxScroll: 0,
-    closeRect,
+    closeRect: null,
     copyPromptRect: null,
     openSourceRect: null,
     bodyRect,
   };
   if (!c) return fallback;
 
-  const w = PULLOUT_CANVAS_W;
-  const h = PULLOUT_CANVAS_H;
-  const contentW = bodyRect.w;
-
   c.save();
-  c.clearRect(0, 0, w, h);
+  c.setTransform(1, 0, 0, 1, 0, 0);
 
-  // Warm archival cotton paper base
-  c.fillStyle = "#fbf8f1";
+  // Outer warm ivory die-cut border matching paintCoverStickerCanvas pixel-for-pixel
+  c.fillStyle = "#fcfaf5";
   c.fillRect(0, 0, w, h);
 
-  // Subtle left-edge ambient occlusion where card emerges from the cassette
-  const slotGrad = c.createLinearGradient(0, 0, 44, 0);
-  slotGrad.addColorStop(0, "rgba(43, 40, 35, 0.08)");
-  slotGrad.addColorStop(1, "rgba(43, 40, 35, 0)");
-  c.fillStyle = slotGrad;
-  c.fillRect(0, 0, 44, h);
+  const grain = getPaperGrainCanvas();
+  const grainPattern = grain ? c.createPattern(grain, "repeat") : null;
+  if (grainPattern) {
+    c.save();
+    c.globalAlpha = 0.72;
+    c.fillStyle = grainPattern;
+    c.fillRect(0, 0, w, h);
+    c.restore();
+  }
 
-  // Crisp paper perimeter hairline
-  c.strokeStyle = "rgba(92, 78, 62, 0.28)";
-  c.lineWidth = 3;
-  c.strokeRect(1.5, 1.5, w - 3, h - 3);
+  // Die-cut outer hairline & inner bevel catchlight aligned to the sticker mask
+  const edge = COVER_DIE_CUT_INSET + 1;
+  roundedRectPath(
+    c,
+    edge,
+    edge,
+    w - edge * 2,
+    h - edge * 2,
+    COVER_OUTER_RADIUS - 1,
+  );
+  c.strokeStyle = "rgba(88, 76, 62, 0.28)";
+  c.lineWidth = 1.6;
+  c.stroke();
 
-  // Top metadata & borderless Close action
+  roundedRectPath(
+    c,
+    edge + 1.5,
+    edge + 1.5,
+    w - (edge + 1.5) * 2,
+    h - (edge + 1.5) * 2,
+    COVER_OUTER_RADIUS - 2.5,
+  );
+  c.strokeStyle = "rgba(255, 255, 255, 0.90)";
+  c.lineWidth = 1.25;
+  c.stroke();
+
+  // Inner warm cotton-paper well aligned with the photo print inner frame
+  c.save();
+  roundedRectPath(c, innerX, innerY, innerW, innerH, COVER_INNER_RADIUS);
+  c.clip();
+  c.fillStyle = "#fbf8f1";
+  c.fillRect(innerX, innerY, innerW, innerH);
+  if (grainPattern) {
+    c.save();
+    c.globalAlpha = 0.85;
+    c.fillStyle = grainPattern;
+    c.fillRect(innerX, innerY, innerW, innerH);
+    c.restore();
+  }
+
+  // Top metadata strip (no duplicated big title — cassette header already shows it)
   c.textAlign = "left";
   c.textBaseline = "alphabetic";
   c.fillStyle = "#5c5246";
-  c.font = "600 26px MiSans, sans-serif";
+  c.font = "600 27px MiSans, sans-serif";
   const metaParts = [
     record?.id || "X-000",
     record?.category || "ARCHIVE",
     record?.date || "0000-00-00",
-  ];
-  c.fillText(metaParts.join("   ·   "), padX, 88);
-
-  const hoverClose = state.hovered === "card-close";
-  c.textAlign = "right";
-  c.fillStyle = hoverClose ? "#171410" : "#3d352c";
-  c.font = hoverClose
-    ? "700 30px MiSans, sans-serif"
-    : "600 30px MiSans, sans-serif";
-  const closeRight = w - padX;
-  c.fillText("收起 ←", closeRight, 88);
-  if (hoverClose) {
-    const cw = c.measureText("收起 ←").width;
-    c.fillRect(closeRight - cw, 95, cw, 2.5);
-  }
-
-  // Title + model header
-  c.textAlign = "left";
-  c.fillStyle = "#171410";
-  c.font = "700 58px MiSans, sans-serif";
-  const titleLines = wrapTextLines(
-    c,
-    record?.title?.trim() || "未命名作品",
-    contentW,
-    2,
-  );
-  titleLines.forEach((line, idx) => {
-    c.fillText(line, padX, 174 + idx * 68);
-  });
-  const afterTitleY = 174 + (titleLines.length - 1) * 68 + 48;
-
-  let subX = padX;
-  if (providerLogo && providerLogo.naturalWidth > 0) {
-    const lh = 34;
-    const lw = (providerLogo.naturalWidth / providerLogo.naturalHeight) * lh;
-    c.drawImage(providerLogo, subX, afterTitleY - 26, lw, lh);
-    subX += lw + 16;
-  }
-  c.fillStyle = "#4a4035";
-  c.font = "600 28px MiSans, sans-serif";
-  const subParts = [
-    record?.en?.trim() || "未标注模型",
     record?.department && record.department !== "未标注"
       ? record.department
       : null,
     record?.lead ? `作者：${record.lead}` : null,
   ].filter(Boolean);
-  c.fillText(subParts.join("   ·   "), subX, afterTitleY);
+  c.fillText(metaParts.join("   ·   "), padX, COVER_PAD + 58);
 
-  // Adjust bodyTop smoothly below header
-  const dynamicBodyTop = Math.max(bodyRect.y, afterTitleY + 46);
-  const dynamicBodyH = h - dynamicBodyTop - 116;
-  const activeBodyRect: RectBox = {
-    x: padX,
-    y: dynamicBodyTop,
-    w: contentW,
-    h: dynamicBodyH,
-  };
+  let openSourceRect: RectBox | null = null;
+  if (record?.source) {
+    const hoverOpen = state.hovered === "card-open-source";
+    const openLabel = "打开原作品 ↗";
+    c.textAlign = "right";
+    c.fillStyle = hoverOpen ? "#171410" : "#3d352c";
+    c.font = hoverOpen
+      ? "700 29px MiSans, sans-serif"
+      : "600 29px MiSans, sans-serif";
+    const ow = c.measureText(openLabel).width;
+    c.fillText(openLabel, w - padX, COVER_PAD + 58);
+    if (hoverOpen) {
+      c.fillRect(w - padX - ow, COVER_PAD + 65, ow, 2.5);
+    }
+    openSourceRect = {
+      x: w - padX - ow - 14,
+      y: COVER_PAD + 24,
+      w: ow + 28,
+      h: 48,
+    };
+  }
 
-  c.strokeStyle = "rgba(92, 78, 62, 0.22)";
-  c.lineWidth = 2;
+  // Hairline divider under top metadata bar
+  c.strokeStyle = "rgba(92, 78, 62, 0.20)";
+  c.lineWidth = 1.5;
   c.beginPath();
-  c.moveTo(padX, dynamicBodyTop - 22);
-  c.lineTo(w - padX, dynamicBodyTop - 22);
+  c.moveTo(padX, headerBottomY);
+  c.lineTo(w - padX, headerBottomY);
   c.stroke();
 
-  // Measure body sections first so scroll bounds & hotspot coords match 1:1
-  c.font = "500 34px MiSans, sans-serif";
+  // Measure body sections for exact scroll bounds & hit testing
+  c.font = "500 35px MiSans, sans-serif";
   const descText = record?.abstract?.trim() || "暂无作品简介。";
   const descLines = wrapTextLines(c, descText, contentW);
 
-  c.font = "500 32px MiSans, sans-serif";
+  c.font = "500 31px MiSans, sans-serif";
   const promptText = resolveRecordPrompt(record);
-  const promptLines = wrapTextLines(c, promptText || "暂无首轮提示词。", contentW - 44);
+  const promptLines = wrapTextLines(
+    c,
+    promptText || "暂无首轮提示词。",
+    contentW - 48,
+  );
 
   const findingsList =
     record?.findings && record.findings.length ? [...record.findings] : [];
   const statsLine = `评分 ${stats.sample}   ·   下载 ${stats.downloads}   ·   评论 ${stats.comments}`;
 
-  const descTitleH = 40;
+  const descTitleH = 44;
   const descBodyH = descLines.length * 50;
-  const gap1 = 36;
+  const gap1 = 32;
   const promptTitleH = 44;
-  const promptBoxPad = 24;
-  const promptBoxH = promptBoxPad * 2 + promptLines.length * 46;
-  const gap2 = 40;
-  const findingsTitleH = 40;
-  c.font = "500 30px MiSans, sans-serif";
+  const promptBoxPad = 22;
+  const promptBoxH = promptBoxPad * 2 + promptLines.length * 44;
+  const gap2 = 34;
+  const findingsTitleH = 42;
+  c.font = "500 29px MiSans, sans-serif";
   const findingsLines: string[] = [];
   for (const item of findingsList) {
     const wrapped = wrapTextLines(c, `•  ${item}`, contentW);
     findingsLines.push(...wrapped);
   }
   findingsLines.push(...wrapTextLines(c, `•  ${statsLine}`, contentW));
-  const findingsBodyH = findingsLines.length * 46;
+  const findingsBodyH = findingsLines.length * 44;
 
   const totalContentH =
-    14 +
+    18 +
     descTitleH +
     descBodyH +
     gap1 +
@@ -1053,38 +1058,40 @@ export function drawPulloutDetailCard(
     findingsBodyH +
     20;
 
-  const maxScroll = Math.max(0, totalContentH - dynamicBodyH);
+  const maxScroll = Math.max(0, totalContentH - bodyRect.h);
   const clampedScroll = Math.max(0, Math.min(maxScroll, state.scrollY));
 
   let copyPromptRect: RectBox | null = null;
 
   c.save();
   c.beginPath();
-  c.rect(padX - 4, dynamicBodyTop, contentW + 8, dynamicBodyH);
+  c.rect(padX - 4, bodyRect.y, contentW + 8, bodyRect.h);
   c.clip();
 
-  let cursorY = dynamicBodyTop + 34 - clampedScroll;
+  let cursorY = bodyRect.y + 34 - clampedScroll;
 
-  // 描述 section
-  c.fillStyle = "#4a4035";
-  c.font = "700 28px MiSans, sans-serif";
+  // Section 1: 描述
+  c.textAlign = "left";
+  c.fillStyle = "#5a4e41";
+  c.font = "700 27px MiSans, sans-serif";
   c.fillText("描述", padX, cursorY);
   cursorY += descTitleH;
 
   c.fillStyle = "#171410";
-  c.font = "500 34px MiSans, sans-serif";
+  c.font = "500 35px MiSans, sans-serif";
   for (const line of descLines) {
     c.fillText(line, padX, cursorY);
     cursorY += 50;
   }
   cursorY += gap1;
 
-  // 第一轮提示词 section
-  c.fillStyle = "#4a4035";
-  c.font = "700 28px MiSans, sans-serif";
+  // Section 2: 第一轮提示词
+  c.fillStyle = "#5a4e41";
+  c.font = "700 27px MiSans, sans-serif";
   c.fillText("第一轮提示词", padX, cursorY);
 
-  const hoverCardCopy = Boolean(promptText) && state.hovered === "card-copy-prompt";
+  const hoverCardCopy =
+    Boolean(promptText) && state.hovered === "card-copy-prompt";
   if (promptText) {
     const cardCopyLabel = state.copied ? "已复制 ✓" : "复制提示词";
     c.textAlign = "right";
@@ -1095,15 +1102,15 @@ export function drawPulloutDetailCard(
         : "#3d352c";
     c.font =
       hoverCardCopy || state.copied
-        ? "700 26px MiSans, sans-serif"
-        : "600 26px MiSans, sans-serif";
+        ? "700 27px MiSans, sans-serif"
+        : "600 27px MiSans, sans-serif";
     const cwText = c.measureText(cardCopyLabel).width;
     c.fillText(cardCopyLabel, w - padX, cursorY);
     if (hoverCardCopy && !state.copied) {
       c.fillRect(w - padX - cwText, cursorY + 6, cwText, 2.5);
     }
-    const buttonTop = Math.max(cursorY - 30, dynamicBodyTop);
-    const buttonBottom = Math.min(cursorY + 12, dynamicBodyTop + dynamicBodyH);
+    const buttonTop = Math.max(cursorY - 32, bodyRect.y);
+    const buttonBottom = Math.min(cursorY + 12, bodyRect.y + bodyRect.h);
     if (buttonTop < buttonBottom) {
       copyPromptRect = {
         x: w - padX - cwText - 14,
@@ -1116,65 +1123,65 @@ export function drawPulloutDetailCard(
 
   cursorY += promptTitleH - 12;
 
-  // Subtle hairline prompt container
+  // Subtle recessed warm-paper prompt container
   c.textAlign = "left";
-  c.fillStyle = hoverCardCopy ? "#fffaf0" : "#f5efe3";
-  c.fillRect(padX, cursorY, contentW, promptBoxH);
+  roundedRectPath(c, padX, cursorY, contentW, promptBoxH, 8);
+  c.fillStyle = hoverCardCopy ? "#fffaf0" : "#f3ede1";
+  c.fill();
   c.strokeStyle = hoverCardCopy
-    ? "rgba(23, 20, 16, 0.45)"
-    : "rgba(92, 78, 62, 0.25)";
-  c.lineWidth = 2;
-  c.strokeRect(padX, cursorY, contentW, promptBoxH);
+    ? "rgba(23, 20, 16, 0.42)"
+    : "rgba(92, 78, 62, 0.22)";
+  c.lineWidth = 1.6;
+  c.stroke();
 
   c.fillStyle = "#171410";
-  c.font = "500 32px MiSans, sans-serif";
-  let pyLine = cursorY + promptBoxPad + 28;
+  c.font = "500 31px MiSans, sans-serif";
+  let pyLine = cursorY + promptBoxPad + 27;
   for (const line of promptLines) {
-    c.fillText(line, padX + 22, pyLine);
-    pyLine += 46;
+    c.fillText(line, padX + 24, pyLine);
+    pyLine += 44;
   }
   cursorY += promptBoxH + gap2;
 
-  // 档案记录 section
-  c.fillStyle = "#4a4035";
-  c.font = "700 28px MiSans, sans-serif";
+  // Section 3: 档案记录
+  c.fillStyle = "#5a4e41";
+  c.font = "700 27px MiSans, sans-serif";
   c.fillText("档案记录", padX, cursorY);
   cursorY += findingsTitleH;
 
   c.fillStyle = "#2b2823";
-  c.font = "500 30px MiSans, sans-serif";
+  c.font = "500 29px MiSans, sans-serif";
   for (const line of findingsLines) {
     c.fillText(line, padX, cursorY);
-    cursorY += 46;
+    cursorY += 44;
   }
 
   c.restore();
 
   // Minimalist scrollbar thumb if scrollable
   if (maxScroll > 0) {
-    const trackX = w - padX + 26;
-    const trackH = dynamicBodyH;
-    const thumbH = Math.max(48, (dynamicBodyH / totalContentH) * trackH);
+    const trackX = w - padX + 24;
+    const trackH = bodyRect.h;
+    const thumbH = Math.max(48, (bodyRect.h / totalContentH) * trackH);
     const thumbY =
-      dynamicBodyTop + (clampedScroll / maxScroll) * (trackH - thumbH);
+      bodyRect.y + (clampedScroll / maxScroll) * (trackH - thumbH);
     c.fillStyle = "rgba(92, 78, 62, 0.16)";
-    c.fillRect(trackX, dynamicBodyTop, 4, trackH);
+    c.fillRect(trackX, bodyRect.y, 4, trackH);
     c.fillStyle = "rgba(43, 40, 35, 0.5)";
     c.fillRect(trackX, thumbY, 4, thumbH);
   }
 
-  // Footer hairline & source action
-  const footerLineY = h - 98;
-  c.strokeStyle = "rgba(92, 78, 62, 0.22)";
-  c.lineWidth = 2;
+  // Quiet bottom hairline & source host stamp
+  c.strokeStyle = "rgba(92, 78, 62, 0.16)";
+  c.lineWidth = 1.5;
   c.beginPath();
-  c.moveTo(padX, footerLineY);
-  c.lineTo(w - padX, footerLineY);
+  c.moveTo(padX, footerTopY);
+  c.lineTo(w - padX, footerTopY);
   c.stroke();
 
   c.textAlign = "left";
-  c.fillStyle = "#5c5246";
-  c.font = "500 24px MiSans, sans-serif";
+  c.fillStyle = "rgba(92, 82, 70, 0.78)";
+  c.font = "500 22px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
   let hostText = "DEEPDEMOS ARCHIVE RECORD";
   if (record?.source) {
     try {
@@ -1183,51 +1190,55 @@ export function drawPulloutDetailCard(
       hostText = record.source;
     }
   }
-  c.fillText(hostText, padX, h - 42);
+  c.fillText(hostText, padX, h - COVER_PAD - 20);
+  c.restore();
 
-  let openSourceRect: RectBox | null = null;
-  if (record?.source) {
-    const hoverOpen = state.hovered === "card-open-source";
-    const openLabel = "打开原作品 ↗";
-    c.textAlign = "right";
-    c.fillStyle = hoverOpen ? "#171410" : "#3d352c";
-    c.font = hoverOpen
-      ? "700 28px MiSans, sans-serif"
-      : "600 28px MiSans, sans-serif";
-    const ow = c.measureText(openLabel).width;
-    c.fillText(openLabel, w - padX, h - 42);
-    if (hoverOpen) {
-      c.fillRect(w - padX - ow, h - 35, ow, 2.5);
-    }
-    openSourceRect = {
-      x: w - padX - ow - 14,
-      y: h - 76,
-      w: ow + 28,
-      h: 48,
-    };
-  }
+  // Hairline ink-well border matching photo print inner frame
+  roundedRectPath(c, innerX, innerY, innerW, innerH, COVER_INNER_RADIUS);
+  c.strokeStyle = "rgba(82, 68, 52, 0.22)";
+  c.lineWidth = 1.5;
+  c.stroke();
+
+  // Smooth anti-aliased rounded die-cut silhouette mask matching photo print
+  c.save();
+  c.globalCompositeOperation = "destination-in";
+  roundedRectPath(
+    c,
+    COVER_DIE_CUT_INSET,
+    COVER_DIE_CUT_INSET,
+    w - COVER_DIE_CUT_INSET * 2,
+    h - COVER_DIE_CUT_INSET * 2,
+    COVER_OUTER_RADIUS,
+  );
+  c.fillStyle = "#000000";
+  c.fill();
+  c.restore();
 
   c.restore();
   return {
     maxScroll,
-    closeRect,
+    closeRect: null,
     copyPromptRect,
     openSourceRect,
-    bodyRect: activeBodyRect,
+    bodyRect,
   };
 }
 
-export function hitTestPulloutCard(
+export function hitTestDetailUnderlayCard(
   cx: number,
   cy: number,
   layout: PulloutCardLayout,
 ): PulloutCardHotspot | null {
-  if (cx < 0 || cx > PULLOUT_CANVAS_W || cy < 0 || cy > PULLOUT_CANVAS_H) {
+  if (
+    cx < COVER_DIE_CUT_INSET ||
+    cx > COVER_CANVAS_W - COVER_DIE_CUT_INSET ||
+    cy < COVER_DIE_CUT_INSET ||
+    cy > COVER_CANVAS_H - COVER_DIE_CUT_INSET
+  ) {
     return null;
   }
-  if (inRect(cx, cy, layout.closeRect, 10)) return "card-close";
   if (inRect(cx, cy, layout.copyPromptRect)) return "card-copy-prompt";
   if (inRect(cx, cy, layout.openSourceRect, 6)) return "card-open-source";
-  if (inRect(cx, cy, layout.bodyRect, 0)) return "card-body";
+  if (inRect(cx, cy, layout.bodyRect, 12)) return "card-body";
   return null;
 }

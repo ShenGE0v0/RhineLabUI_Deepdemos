@@ -121,7 +121,7 @@
 - **`check-rearrange.mjs` 实例属性契约**：该脚本通过劫持 `ArchiveScene.prototype.getStats` 获取实例，调用 `update()` / `setMotion()` / `finishRearrange()`，并直接读写 `rearrange`（含 `.elapsed`）、`rearrangeRelease`（含 `.prevField`）、`drawnCells`、`instances`、`cardPhotoSrc`、`cardPhotos`、`cardStatsOverrides`、`motion`、`clock`，重命名或挪走前必须同步适配该脚本。
 - **浏览器脚本端口隔离**（见 [run-tests.mjs](../scripts/run-tests.mjs)）：
   - `check-startup-motion.mjs`、`check-touch-layout.mjs`、`check-detail-hover.mjs` 默认指向 **Vite preview 服务（`127.0.0.1:5190`）**；
-  - `check-rearrange.mjs` 通过源码模块探测真实实例，必须指向 **Vite dev 服务（`127.0.0.1:5191`）**；
+  - `check-detail-cover.mjs`、`check-rearrange.mjs` 通过源码模块探测真实实例，必须指向 **Vite dev 服务（`127.0.0.1:5191`）**；
   - `check-pwa.mjs` 自动在空闲端口托管 `dist/`，无需手起服务。
 - **PWA 单缓存命名空间断言**：[check-pwa.mjs](../scripts/check-pwa.mjs) 断言 `rhine-lab:` 前缀缓存总数 `=== 1`；因此运行时按需缓存的 753 个 MiSans `.woff2` 与 40 份 `/assets/covers/*` 必须与 92 个核心预缓存文件共用同一版本化 `CACHE`，且封面字节需折叠进 `build-pwa.mjs` 的 `version` SHA-256（不计入预缓存文件数）。
 - **手机横屏票数行高度**：[check-touch-layout.mjs](../scripts/check-touch-layout.mjs) 校验 `667×375` 手机横屏下 6 行 `.model-vote-row` 不得与 `#mobile-dock` 重叠，因此常规触屏为 `44px` 命中区，手机横屏保持 `34px`。
@@ -163,7 +163,7 @@
 | 任意 TS/JS 改动 | `npx tsc --noEmit && npm run test:unit` | `tsc` 0 错误；`test:unit` **19/19 通过** |
 | 涉及档案数据 / URL / Store / 榜单 | `npm run test:data` | **5/5 通过**（含 40 份 TXT 导出一致性） |
 | 涉及构建、PWA 或部署 | `npm run build:cloudflare`（已内含 `npm run build`）+ 连续两次 `CF_PAGES=1` 执行 `node scripts/package-cloudflare.mjs` | 离线预缓存 **92 文件 / ~3.1 MiB**（≤ 120 文件）；Cloudflare 发行包 **891 文件**（`dist` 减 7 黑名单 + `_headers`/`404.html`）；双次 `CF_PAGES=1` 无残留报错 |
-| 涉及视觉、交互、动效或重排（需 Playwright） | 先执行 `npm run build`，再分别启动 `npm run preview -- --port 5190` 与 `npm run dev -- --port 5191`，最后运行 `npm run test:browser -- --require-browser` | 5 项浏览器脚本全过（无 Playwright 环境下本地 `npm run test:browser` 自动跳过；CI 下强制失败） |
+| 涉及视觉、交互、动效或重排（需 Playwright） | 先执行 `npm run build`，再分别启动 `npm run preview -- --port 5190` 与 `npm run dev -- --port 5191`，最后运行 `npm run test:browser -- --require-browser` | 6 项浏览器脚本全过（无 Playwright 环境下本地 `npm run test:browser` 自动跳过；CI 下强制失败） |
 
 ---
 

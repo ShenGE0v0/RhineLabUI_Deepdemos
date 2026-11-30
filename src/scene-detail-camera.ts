@@ -132,7 +132,7 @@ export function solveFixedDetailCameraPose(
     modelScale,
   );
   const { min, max } = modelBounds;
-  const effectiveMaxX = basis.portraitSheet ? max.x : max.x + 4.35 * basis.drawer;
+  const effectiveMaxX = max.x;
   const corners = [
     [min.x, min.y, min.z],
     [min.x, min.y, max.z],
@@ -172,11 +172,7 @@ export function solveFixedDetailCameraPose(
   const shortLandscape = aspect >= 1.2 && basis.height < 540;
   const isPhonePortrait = basis.portraitSheet && aspect < 0.62;
   const portraitBlend = THREE.MathUtils.smoothstep(aspect, 0.9, 1.45);
-  const expandedCenterX = THREE.MathUtils.lerp(
-    DETAIL_FRAME_CENTER_X,
-    0.5,
-    basis.drawer,
-  );
+  const expandedCenterX = DETAIL_FRAME_CENTER_X;
   const frameCenterX = THREE.MathUtils.lerp(0.5, expandedCenterX, portraitBlend);
   const frameCenterY = basis.portraitSheet
     ? THREE.MathUtils.lerp(

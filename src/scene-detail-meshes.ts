@@ -3,13 +3,10 @@ import {
   COVER_CANVAS_H,
   COVER_CANVAS_W,
   COVER_H,
+  COVER_PAD,
   COVER_SHADOW_H,
   COVER_SHADOW_W,
   COVER_W,
-  PULLOUT_CANVAS_H,
-  PULLOUT_CANVAS_W,
-  PULLOUT_CARD_H,
-  PULLOUT_CARD_W,
   STICKER_CANVAS_H,
   STICKER_CANVAS_W,
   STICKER_H,
@@ -126,66 +123,6 @@ export function createDetailSurfaceTexture(canvas: HTMLCanvasElement) {
   texture.repeat.y = -1;
   texture.offset.y = 1;
   return texture;
-}
-
-export function buildPulloutCardMesh(
-  canvas: HTMLCanvasElement,
-  anisotropy: number,
-  clipPlane: THREE.Plane,
-) {
-  canvas.width = PULLOUT_CANVAS_W;
-  canvas.height = PULLOUT_CANVAS_H;
-  const texture = createDetailSurfaceTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = anisotropy;
-
-  const group = new THREE.Group();
-  group.name = "DetailPulloutCard";
-  group.position.set(0.45, 1.85, 0);
-  group.visible = false;
-
-  const bodyGeom = new THREE.BoxGeometry(PULLOUT_CARD_W, PULLOUT_CARD_H, 0.016);
-  const bodyMat = new THREE.MeshPhysicalMaterial({
-    color: "#f4eee2",
-    emissive: "#f4eee2",
-    emissiveIntensity: 0.16,
-    roughness: 0.78,
-    metalness: 0,
-    transmission: 0,
-    thickness: 0,
-    clearcoat: 0,
-    clearcoatRoughness: 0,
-    polygonOffset: true,
-    polygonOffsetFactor: 2,
-    polygonOffsetUnits: 2,
-    clippingPlanes: [clipPlane],
-  });
-  const bodyMesh = new THREE.Mesh(bodyGeom, bodyMat);
-  bodyMesh.position.z = -0.008;
-  bodyMesh.castShadow = false;
-  bodyMesh.receiveShadow = false;
-
-  const frontGeom = new THREE.PlaneGeometry(PULLOUT_CARD_W, PULLOUT_CARD_H);
-  const frontMat = new THREE.MeshPhysicalMaterial({
-    color: "#ffffff",
-    map: texture,
-    emissive: "#ffffff",
-    emissiveMap: texture,
-    emissiveIntensity: 0.34,
-    roughness: 0.86,
-    metalness: 0,
-    transmission: 0,
-    thickness: 0,
-    clearcoat: 0,
-    clearcoatRoughness: 0,
-    clippingPlanes: [clipPlane],
-  });
-  const frontMesh = new THREE.Mesh(frontGeom, frontMat);
-  frontMesh.position.z = 0.003;
-  frontMesh.receiveShadow = false;
-
-  group.add(bodyMesh, frontMesh);
-  return { group, texture };
 }
 
 export function buildDetailStickerMesh(
@@ -392,19 +329,29 @@ void main() {`,
 }
 
 /**
- * Builds the flat 3D die-cut showcase photo print attached to the frosted glass
- * outer plane at the same physical offset as `DetailDieCutSticker`, with soft
- * contact shadow, matte paper backing, and matte photo-paper physical finish.
+ * Builds the flat 3D die-cut paper card (`DetailCoverSticker`) attached to the
+ * frosted glass outer plane. The paper card itself stays stationary in place
+ * while its inner well transitions in-place between the showcase photo print
+ * (`map`) and the cotton-paper archive detail card (`uUnderlayMap`) via a
+ * 28x16 8-stratum diagonal mist-etch dissolve shader.
  */
 export function buildDetailCoverMesh(
   canvas: HTMLCanvasElement,
+  underlayCanvas: HTMLCanvasElement,
   anisotropy: number,
+  dissolveProgress: { value: number },
 ) {
   canvas.width = COVER_CANVAS_W;
   canvas.height = COVER_CANVAS_H;
   const coverTex = createDetailSurfaceTexture(canvas);
   coverTex.colorSpace = THREE.SRGBColorSpace;
   coverTex.anisotropy = anisotropy;
+
+  underlayCanvas.width = COVER_CANVAS_W;
+  underlayCanvas.height = COVER_CANVAS_H;
+  const underlayTex = createDetailSurfaceTexture(underlayCanvas);
+  underlayTex.colorSpace = THREE.SRGBColorSpace;
+  underlayTex.anisotropy = anisotropy;
 
   const backCanvas = document.createElement("canvas");
   drawCoverBackMask(backCanvas);
@@ -438,6 +385,9 @@ export function buildDetailCoverMesh(
   shadowMesh.castShadow = false;
   shadowMesh.receiveShadow = false;
 
+  const texelSize = new THREE.Vector2(1 / COVER_CANVAS_W, 1 / COVER_CANVAS_H);
+  const underlayMapUniform = { value: underlayTex };
+
   const coverGeom = new THREE.PlaneGeometry(COVER_W, COVER_H);
   const frontMat = new THREE.MeshPhysicalMaterial({
     color: COVER_LIT_COLOR.clone(),
@@ -456,10 +406,105 @@ export function buildDetailCoverMesh(
     depthWrite: false,
     side: THREE.FrontSide,
   });
+  frontMat.customProgramCacheKey = () => "detail-cover-mist-etch-v3";
+  frontMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uProgress = dissolveProgress;
+    shader.uniforms.uTexelSize = { value: texelSize };
+    shader.uniforms.uUnderlayMap = underlayMapUniform;
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "void main() {",
+        `uniform float uProgress;
+uniform vec2 uTexelSize;
+uniform sampler2D uUnderlayMap;
+
+const vec2 coverWellMin = vec2(${COVER_PAD / COVER_CANVAS_W}, ${COVER_PAD / COVER_CANVAS_H});
+const vec2 coverWellMax = vec2(1.0) - coverWellMin;
+
+bool coverMistInWell(vec2 uv) {
+  return all(greaterThanEqual(uv, coverWellMin)) && all(lessThanEqual(uv, coverWellMax));
+}
+float coverMistCellHash(float col, float row) {
+  return fract(sin(dot(vec3(col + 1.0, row + 1.0, 317.0), vec3(127.1, 311.7, 74.7))) * 43758.5453123);
+}
+vec4 coverMistBlurSample(sampler2D tex, vec2 uv, vec2 stepUv) {
+  vec2 uvMin = coverWellMin;
+  vec2 uvMax = coverWellMax;
+  vec4 acc = texture2D(tex, clamp(uv, uvMin, uvMax)) * 0.24;
+  acc += (
+    texture2D(tex, clamp(uv + vec2(stepUv.x, 0.0), uvMin, uvMax)) +
+    texture2D(tex, clamp(uv - vec2(stepUv.x, 0.0), uvMin, uvMax)) +
+    texture2D(tex, clamp(uv + vec2(0.0, stepUv.y), uvMin, uvMax)) +
+    texture2D(tex, clamp(uv - vec2(0.0, stepUv.y), uvMin, uvMax))
+  ) * 0.11;
+  acc += (
+    texture2D(tex, clamp(uv + vec2(stepUv.x, stepUv.y) * 0.78, uvMin, uvMax)) +
+    texture2D(tex, clamp(uv + vec2(-stepUv.x, stepUv.y) * 0.78, uvMin, uvMax)) +
+    texture2D(tex, clamp(uv + vec2(stepUv.x, -stepUv.y) * 0.78, uvMin, uvMax)) +
+    texture2D(tex, clamp(uv + vec2(-stepUv.x, -stepUv.y) * 0.78, uvMin, uvMax))
+  ) * 0.08;
+  return acc;
+}
+
+void main() {
+  float coverMistBloom = 1.0;
+  float coverMistWeight = 1.0;
+  vec2 coverMistStepUv = vec2(0.0);`,
+      )
+      .replace(
+        "#include <map_fragment>",
+        `#ifdef USE_MAP
+  if (uProgress <= 0.0 || !coverMistInWell(vMapUv)) {
+    diffuseColor *= texture2D(map, vMapUv);
+  } else if (uProgress >= 1.0) {
+    diffuseColor *= texture2D(uUnderlayMap, vMapUv);
+  } else {
+    // Each progress value describes the same image in either direction.
+    float remaining = 1.0 - uProgress;
+    float motionT = 1.0 - remaining * remaining;
+    coverMistStepUv = uTexelSize * (motionT * 12.0);
+
+    vec4 coverSample = coverMistBlurSample(map, vMapUv, coverMistStepUv);
+    vec4 underlaySample = texture2D(uUnderlayMap, vMapUv);
+    vec2 wellUv = (vMapUv - coverWellMin) / (coverWellMax - coverWellMin);
+    float col = clamp(floor((wellUv.x + 0.08) / (1.16 / 28.0)), 0.0, 27.0);
+    float row = clamp(floor((wellUv.y + 0.10) / (1.20 / 16.0)), 0.0, 15.0);
+    float score = (col / 27.0) * 0.42 + (row / 15.0) * 0.24 +
+      coverMistCellHash(col, row) * 0.34;
+    float stratum = min(7.0, floor(score * 8.0));
+    float center = (stratum + 0.5) / 8.0;
+    float etched = smoothstep(center - 0.18, center + 0.18, uProgress * 1.36 - 0.18);
+    coverMistBloom = 1.0 + sin(motionT * 3.14159265) * 0.15;
+    coverMistWeight = (1.0 - etched) * min(remaining * 1.25, 1.0);
+    vec3 coverRgb = min(vec3(1.0), coverSample.rgb * coverMistBloom);
+    vec3 blendedRgb = mix(underlaySample.rgb, coverRgb, coverMistWeight);
+    diffuseColor *= vec4(blendedRgb, underlaySample.a);
+  }
+#endif`,
+      )
+      .replace(
+        "#include <emissivemap_fragment>",
+        `#ifdef USE_EMISSIVEMAP
+  if (uProgress <= 0.0 || !coverMistInWell(vEmissiveMapUv)) {
+    totalEmissiveRadiance *= texture2D(emissiveMap, vEmissiveMapUv).rgb;
+  } else if (uProgress >= 1.0) {
+    totalEmissiveRadiance *= texture2D(uUnderlayMap, vEmissiveMapUv).rgb;
+  } else {
+    vec3 underlayEmissive = texture2D(uUnderlayMap, vEmissiveMapUv).rgb;
+    vec3 coverEmissive = min(
+      vec3(1.0),
+      coverMistBlurSample(emissiveMap, vEmissiveMapUv, coverMistStepUv).rgb * coverMistBloom
+    );
+    totalEmissiveRadiance *= mix(underlayEmissive, coverEmissive, coverMistWeight);
+  }
+#endif`,
+      );
+  };
   const frontMesh = new THREE.Mesh(coverGeom, frontMat);
   frontMesh.renderOrder = 4;
   frontMesh.castShadow = false;
   frontMesh.receiveShadow = false;
+  frontMesh.userData.coverDissolveProgress = dissolveProgress;
 
   const backMat = new THREE.MeshPhysicalMaterial({
     color: "#ebe6dc",
@@ -486,6 +531,7 @@ export function buildDetailCoverMesh(
   return {
     group,
     coverTex,
+    underlayTex,
     backTex,
     shadowTex,
     frontMat,

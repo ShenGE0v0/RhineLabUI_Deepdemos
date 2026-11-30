@@ -56,7 +56,7 @@ function devUrl() {
 
 // Each browser script gets its exact target server without port or query conflicts:
 // - Preview checks default to REVIEW_PREVIEW_URL / REVIEW_URL (127.0.0.1:5190)
-// - Rearrange check targets Vite dev server via REVIEW_DEV_URL (127.0.0.1:5191)
+// - Detail cover and rearrange checks target Vite dev via REVIEW_DEV_URL (127.0.0.1:5191)
 // - PWA check binds its own ephemeral port against dist/
 const BROWSER_CHECKS = [
   {
@@ -70,6 +70,10 @@ const BROWSER_CHECKS = [
   {
     args: ["scripts/check-detail-hover.mjs"],
     env: { REVIEW_URL: previewUrl("detail") },
+  },
+  {
+    args: ["scripts/check-detail-cover.mjs"],
+    env: { REVIEW_URL: devUrl() },
   },
   {
     args: ["scripts/check-rearrange.mjs"],
