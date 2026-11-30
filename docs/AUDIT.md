@@ -1,33 +1,36 @@
 # 总体审计与整改设计
 
-> 状态：已完成 I1 主体（P1-2 与 §5.4 待后续）及低风险技术栈债清理（待用户终审） · 复审日期：2026-11-30 · 基线：`main@b1b7dc0`
+> 状态：已完成 I1 / I2（核心解耦与 8 模块拆分） / I3（PWA 分层、CF 差集校验与文档归一）（已终审） · 复审日期：2026-11-30 · 起点基线：`main@6031517`
 
-本文记录六领域总体审计结论、已完成的技术栈债清理，以及需进一步拍板或分 PR 实施的中高风险架构整改项。所有整改均遵循 [开发规范与交付流程](AGENTS.md) 五步流程。
+本文记录六领域总体审计结论、已完成的技术栈债整改与剩余低优先级项。所有整改均遵循 [开发规范与交付流程](AGENTS.md) 五步流程。
 
 ---
 
-## 0. 2026-11-30 复审与技术栈债清理进展（基于 `main@b1b7dc0`）
+## 0. 2026-11-30 总体整改进展（累计覆盖 `b1b7dc0` → `6031517` → 本轮）
 
 | 编号 / 类别 | 状态 | 实际处置 |
 | --- | --- | --- |
-| P0-1 帧循环异常兜底 | **已修复** | [main.ts](../src/main.ts) `frame()` 包裹 `try/catch/finally`，`requestAnimationFrame` 固定在 `finally` 续订，同类错误去重上报。 |
-| P0-2 WebGL 上下文丢失恢复 | **已修复** | [scene.ts](../src/scene.ts) 补齐 `webglcontextlost`（`preventDefault()`、暂停渲染、展示无底暖纸恢复提示与刷新按钮）及 `webglcontextrestored` 自动清理与状态失效；`getStats()` 暴露 `contextLost`。 |
-| P0-3 测试入口收口 | **已修复** | 新增 [run-tests.mjs](../scripts/run-tests.mjs) 与 [check-url.mjs](../scripts/check-url.mjs)，在 [package.json](../package.json) 接入 `test:unit`（18 项纯 Node 检查）、`test:data` 与 `test:browser`（ESM 探测 Playwright，分路由 `REVIEW_PREVIEW_URL`/`REVIEW_DEV_URL`，[check-pwa.mjs](../scripts/check-pwa.mjs) 改用空闲端口消除 `5191` 冲突，[check-detail-hover.mjs](../scripts/check-detail-hover.mjs) 支持跨平台 Chrome 探测并自动补齐 `?scene=detail`）。 |
-| P1-1 静置 7.5 s 后帧率反弹 | **已修复** | [render-state.ts](../src/render-state.ts) 暴露 `isDirty`，[scene.ts](../src/scene.ts) 暴露 `isSettled`（`contextLost || (consecutiveReusedFrames >= 2 && !renderState.isDirty)`），[main.ts](../src/main.ts) `frameInterval()` 在 `isIdle || isSettled` 时均降频至 `≤15 fps`。 |
-| P1-5 URL/协议白名单收敛 | **已修复** | 新建 [url.ts](../src/url.ts) 统一 `sanitizeHttpUrl`、`isHttpUrl`、`sanitizeCoverUrl`、`isDirectCoverUrl`、`isAllowedDataUrl`，收敛 [data.ts](../src/data.ts)、[data-source.ts](../src/data-source.ts)、[main.ts](../src/main.ts)、[scene.ts](../src/scene.ts)（修复原放行任意 `data:` 及非法 URL 误增 `cardPhotoSeq` 缺口）与 [clean-cover-preview.ts](../src/clean-cover-preview.ts)，附 [check-url.mjs](../scripts/check-url.mjs) 单测。 |
+| P0-1 帧循环异常兜底 | **已修复（`6031517`）** | [main.ts](../src/main.ts) `frame()` 包裹 `try/catch/finally`，`requestAnimationFrame` 固定在 `finally` 续订，同类错误去重上报并在正常帧恢复后清零。 |
+| P0-2 WebGL 上下文丢失恢复 | **已修复（`6031517`）** | [scene.ts](../src/scene.ts) 补齐 `webglcontextlost`（`preventDefault()`、暂停渲染、无底暖纸恢复提示与刷新按钮）及 `webglcontextrestored` 自动清理与状态失效；`getStats()` 暴露 `contextLost`。 |
+| P0-3 测试入口收口 | **已修复（`6031517`+本轮）** | 新增 [run-tests.mjs](../scripts/run-tests.mjs)、[check-url.mjs](../scripts/check-url.mjs) 与 [check-store.mjs](../scripts/check-store.mjs)，在 [package.json](../package.json) 接入 `test:unit`（19 项纯 Node 检查）、`test:data`（5 项）与 `test:browser`（ESM 探测 Playwright，按预览服/开发服隔离路由，[check-pwa.mjs](../scripts/check-pwa.mjs) 改空闲端口）。 |
+| P1-1 静置 7.5 s 后帧率反弹 | **已修复（`6031517`）** | [render-state.ts](../src/render-state.ts) 暴露 `isDirty`，[scene.ts](../src/scene.ts) 暴露 `isSettled`（`contextLost || (consecutiveReusedFrames >= 2 && !renderState.isDirty)`），[main.ts](../src/main.ts) `frameInterval()` 在 `isIdle || isSettled` 时均降频至 `≤15 fps`。 |
+| P1-2 重排 swap 帧缓存推迟 | **已修复（本轮）** | [scene.ts](../src/scene.ts) 将模型重排 `swap` 拆为三帧阶段（`swapStage 1 → 2 → 3`）：交换首帧只切状态与应用元数据覆盖，次帧释放旧缓存纹理，第三帧重绘并绑定 `1024×743` 卡面与贴纸，`finishRearrange()` 兜底中断一致性。 |
+| P1-3 `scene.ts` 模块拆分 | **大幅收敛（本轮）** | 从基线 7,929 行（`HEAD 6031517`）拆出 8 个零循环依赖领域模块（[scene-fields.ts](../src/scene-fields.ts)、[scene-underlight-shaders.ts](../src/scene-underlight-shaders.ts)、[scene-detail-meshes.ts](../src/scene-detail-meshes.ts)、[scene-detail-camera.ts](../src/scene-detail-camera.ts)、[scene-card-painting.ts](../src/scene-card-painting.ts)、[scene-materials.ts](../src/scene-materials.ts)、[scene-pointer.ts](../src/scene-pointer.ts)、[scene-render.ts](../src/scene-render.ts)），主文件缩减至 5,655 行（约 29%）并保留全部 `check-rearrange.mjs` 实例契约；若需进一步把 `update()` 拆至 `≤2,000` 行可作为后续单独 PR。 |
+| P1-4 `data.ts` 工厂与场景注入 | **已修复（本轮）** | [data.ts](../src/data.ts) 新增 `createArchiveStore()` 工厂与 `ArchiveDataSource` 只读接口（默认导出委托至 `defaultArchiveStore` 保持兼容）；[archive-loop.ts](../src/archive-loop.ts) 与 `ArchiveScene` 全面改为注入 `ArchiveDataSource` 读取；新增 [check-store.mjs](../scripts/check-store.mjs) 隔离单测。 |
+| P1-5 URL/协议白名单收敛 | **已修复（`6031517`）** | 新建 [url.ts](../src/url.ts) 收敛全仓 URL/协议白名单并修复 `scene.ts` 放行任意 `data:` 与非法 URL 误增 `cardPhotoSeq` 缺口，附 [check-url.mjs](../scripts/check-url.mjs) 单测。 |
 | P1-6 票数面板收拢焦点 | **已修复（`b1b7dc0`）** | [model-votes-panel.ts](../src/model-votes-panel.ts) 收拢统一回焦面板栏 `bar`，不可聚焦时退回场景。 |
-| P1-7 减少动态效果实时联动 | **已修复** | [main.ts](../src/main.ts) 记录 `motionCustom`（历史自动保存的 `full`/`reduced` 迁移为跟随系统，保留显式 `reduced` 与 `custom` 偏好），未自定义时随系统 `prefers-reduced-motion` `change` 事件实时生效并保持跨刷新同步。 |
-| P1-8 无障碍可见性与触控目标 | **已修复** | [style.css](../src/style.css) 补齐 `.three-scene:focus-visible` 与 `.search-field:focus-within` 键盘焦点指示；[scene.ts](../src/scene.ts) 按 `archive`/`detail` 模式切换画布 `aria-label`；[main.ts](../src/main.ts) `#result-count` 增设 `role="status" aria-live="polite"`；[responsive.css](../src/responsive.css) 触屏 `.model-vote-row` 与 `.webgl-context-notice button` 提升至 `44px`（手机横屏保留 `34px` 避让底栏并加注释）。 |
-| P1-11 Vendor 拆包与不可变缓存 | **部分修复** | [vite.config.ts](../vite.config.ts) `manualChunks` 将 `three` 拆分为独立 vendor chunk；[package-cloudflare.mjs](../scripts/package-cloudflare.mjs)、[package-vercel.mjs](../scripts/package-vercel.mjs)、[vercel.json](../vercel.json)、[pwa-worker.js](../scripts/pwa-worker.js) 与 [check-cloudflare-deployment.mjs](../scripts/check-cloudflare-deployment.mjs) 同步为带哈希 JS/CSS 启用并校验 `immutable` 缓存，修复 `CF_PAGES=1` 二次构建残留报错与 `vercel.json` 失效 `assembly` 正则；为保持薄入口首屏策略暂未向 `index.html` 注入主包 `modulepreload`。 |
-| P2 死代码、重复实现与构建卫生 | **已清理** | 删除零引用 `src/code39.ts` 与已废弃音频脚本 `scripts/analyze-reference-audio.mjs`；移除 `brandHeading`、`presetLabels`、`getDefaultDemoDataset` 及 `gamepad.ts` 未使用设备监听导出；合并 `CARD_BOUNDS`（[archive-loop.ts](../src/archive-loop.ts)）与 `clamp01`（[model-votes-indicator.ts](../src/model-votes-indicator.ts)）；[tsconfig.json](../tsconfig.json) 开启 `noUnusedLocals` / `noUnusedParameters`；[build-pwa.mjs](../scripts/build-pwa.mjs) 剔除字体构建输入 `upstream.css.txt` / `source.json` / `UPSTREAM-README.md`（保留许可与声明，精简 ~0.7 MiB）。 |
-| HANDOFF 过期描述 | **已修复（`b1b7dc0`）** | 基线、悬停徽章尺寸 `1024×193` 与已合入状态已同步更新。 |
+| P1-7 减少动态效果实时联动 | **已修复（`6031517`）** | [main.ts](../src/main.ts) 记录 `motionCustom`（历史自动保存迁移为跟随系统，保留显式 `reduced`/`custom`），实时响应系统 `prefers-reduced-motion` `change`。 |
+| P1-8 无障碍可见性与触控目标 | **已修复（`6031517`）** | 补齐 `.three-scene:focus-visible`、`.search-field:focus-within`、画布动态 `aria-label`、`#result-count` `aria-live="polite"` 与触屏 `44px` 命中区（手机横屏票数行保留 `34px` 避让底栏）。 |
+| P1-9 Cloudflare 全量减黑名单 | **已修复（本轮）** | [package-cloudflare.mjs](../scripts/package-cloudflare.mjs) 改为遍历 `dist/` 全量减显式黑名单并执行 `dist − packaged === blacklist` 差集校验，输出 `releaseFiles` 供 [check-cloudflare-deployment.mjs](../scripts/check-cloudflare-deployment.mjs) 校验。 |
+| P1-10 PWA 缓存分层 | **已修复（本轮）** | [build-pwa.mjs](../scripts/build-pwa.mjs) 与 [pwa-worker.js](../scripts/pwa-worker.js) 预缓存收敛为核心文件（≤ 120 个），MiSans `.woff2` 与 `/assets/covers/*` 转为运行时按需缓存；[check-pwa-redirect.mjs](../scripts/check-pwa-redirect.mjs) 新增分层断网单测。 |
+| P1-11 Vendor 拆包与不可变缓存 | **部分修复（`6031517`）** | [vite.config.ts](../vite.config.ts) 拆分 `three` vendor chunk；双端部署与 SW 为带哈希 JS/CSS 补齐 `immutable` 缓存头与校验，修复 `CF_PAGES=1` 二次构建残留与 `vercel.json` 失效正则；为保持薄入口首屏暂未向 `index.html` 注入主包 `modulepreload`。 |
+| §5.4 文档归属与日志拆分 | **已修复（本轮）** | [DESIGN.md](DESIGN.md) 确立为动效参数唯一真相；[HANDOFF.md](HANDOFF.md) 瘦身为单屏操作手册并拆出 [CHANGELOG.md](CHANGELOG.md)；[DATA-INTEGRATION.md](DATA-INTEGRATION.md) 补齐 `?scene=`/`?source=pwa` 深链与重排说明；同步更新 [PWA.md](PWA.md) 与 [CLOUDFLARE-DEPLOYMENT.md](CLOUDFLARE-DEPLOYMENT.md)。 |
+| P2 死代码、重复实现与配置卫生 | **已清理（`6031517`）** | 删除 `src/code39.ts`、`scripts/analyze-reference-audio.mjs` 及 4 处死导出；合并 `CARD_BOUNDS` 与 `clamp01`；[tsconfig.json](../tsconfig.json) 开启 `noUnusedLocals`/`noUnusedParameters`；发行包剔除字体构建输入。 |
 
-### 待用户拍板或后续分 PR 推进的剩余结构债
+### 剩余低优先级改进项（可按需单列）
 
-1. **P1-2 重排 swap 帧缓存推迟** & **P1-3 `scene.ts`（约 8,000 行）按内聚拆分**：高影响三维核心重构，建议单独分 PR 执行并配完整浏览器回归。
-2. **P1-4 `data.ts` 单例改 `createArchiveStore()` 工厂注入**：涉及 `scene.ts` / `main.ts` / 全部检查脚本联动改造，建议随 `scene.ts` 拆分推进。
-3. **P1-9 Cloudflare 打包改「dist 减黑名单」** & **P1-10 PWA 缓存分层（字体/封面改运行时缓存）**：改变离线首装策略，需确认离线预期后实施。
-4. **§5.4 动效规范归属**与 **HANDOFF 拆出 `docs/CHANGELOG.md`**：待拍板确认以 `DESIGN.md` 为唯一动效参数真相后统一裁并。
+1. **`src/scene.ts` `update()` 进一步拆分**：若后续需将 `scene.ts` 进一步压至 `≤2,000` 行，可将 `update()` 内波浪/弹簧/实例更新拆为独立模拟模块并配完整 Playwright 回归。
+2. **P2 其余细项**：`tsconfig` 更严选项（`noUncheckedIndexedAccess` 等）、39 处着色器 `#include` 替换断言封装、`verification/` 输出目录与跟踪文件隔离，以及安全/存储配额/许可一致性专项审计（见 §6）。
 
 ---
 

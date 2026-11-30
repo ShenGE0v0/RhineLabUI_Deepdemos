@@ -4,8 +4,9 @@
 
 - [开发规范与交付流程](AGENTS.md)（本文）：技术限制、编码红线、命令速查与审核交付规则。
 - [网页交接](HANDOFF.md)：当前 Git 基线、资产 SHA-256、调试控制台接口与剩余待办。
-- [设计规范](DESIGN.md)：当前生效的网页形态、三维阵列、卡匣外观、布光、动效、卡面与音频规范。
-- [总体审计与整改设计](AUDIT.md)：分领域审计结论、分级问题清单与三个迭代的整改方案。
+- [设计规范](DESIGN.md)：当前生效的网页形态、三维阵列、卡匣外观、布光、动效（唯一真相）、卡面与音频规范。
+- [总体审计与整改设计](AUDIT.md)：分领域审计结论、分级问题清单与迭代整改状态。
+- [变更与复验记录](CHANGELOG.md)：按时间顺序记录的里程碑合入与实机复验日志。
 - 本地工作区 `../../design-preview/README.md` 记录 Blender 生产源、GLB 导出链与建模注意事项。
 
 ---
@@ -63,7 +64,7 @@
 | TypeScript 静态类型检查 | `npx tsc --noEmit` |
 | 校验并导出 TXT 档案 | `npm run export:archives` |
 | 校验档案结构与导出一致性 | `npm run check:content` |
-| 运行全部纯 Node 单元与逻辑检查（18 项） | `npm run test:unit` |
+| 运行全部纯 Node 单元与逻辑检查（19 项） | `npm run test:unit` |
 | 运行数据导出与数据层全量校验 | `npm run test:data` |
 | 运行浏览器端回归套件（需 Playwright） | `npm run test:browser`（本地缺依赖时跳过；CI 或 `-- --require-browser` 下失败） |
 | 构建网页版 + PWA 资源清单 | `npm run build` |

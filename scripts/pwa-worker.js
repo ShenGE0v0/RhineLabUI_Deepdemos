@@ -3,23 +3,31 @@ const VERSION = __CACHE_VERSION__;
 const FILES = __PRECACHE_FILES__;
 const PREFIX = `rhine-lab:${new URL(self.registration.scope).pathname}:`;
 const CACHE = PREFIX + VERSION;
+const scopePath = new URL(self.registration.scope).pathname;
 const urls = FILES.map(path => new URL(path, self.registration.scope).href);
 const allowed = new Set(urls);
 const index = new URL("index.html", self.registration.scope).href;
+
+function isRuntimeCacheable(url) {
+  if (!url.pathname.startsWith(scopePath)) return false;
+  const rel = url.pathname.slice(scopePath.length);
+  return (
+    /^fonts\/misans-webfont-4\.3\.1\/[^/]+\/\d+\.woff2$/.test(rel) ||
+    /^assets\/covers\/[^/]+\.(webp|png|jpe?g|avif|svg)$/i.test(rel)
+  );
+}
 
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
     try {
       const cache = await caches.open(CACHE);
-      // Limit connections so a complete font family does not flood the page.
-      // Keep successful files private until every resource is present; failure
-      // still deletes this entire release and leaves the active release intact.
+      // Limit concurrent fetches during install; failure deletes the partial
+      // cache and leaves the currently active release intact.
       let next = 0;
       const workers = Array.from({ length: 6 }, async () => {
         while (next < urls.length) {
           const url = urls[next++];
           const immutable =
-            /\/fonts\/misans-webfont-4\.3\.1\//.test(url) ||
             /\/assets\/archive-cassette\.[a-f0-9]{16}\.glb$/.test(url) ||
             /\/assets\/.+-[a-zA-Z0-9_-]{8}\.(js|css)$/.test(url);
           if (url === index) {
@@ -61,11 +69,11 @@ self.addEventListener("fetch", event => {
   const navigation = event.request.mode === "navigate" &&
     (url.href === self.registration.scope || url.href === index);
   const key = navigation ? index : url.href;
-  if (!allowed.has(key)) return;
+  const precached = allowed.has(key);
+  const runtime = !precached && !navigation && isRuntimeCacheable(url);
+  if (!precached && !runtime) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    // HTML, hashed bundles and stable model URLs come from the same release.
-    // A new release stays waiting until the user chooses to restart or exits.
     const cached = await cache.match(key);
     // A navigation uses redirect: manual and cannot consume a response whose
     // URL list contains a followed redirect (including older cached releases).
@@ -76,6 +84,15 @@ self.addEventListener("fetch", event => {
         headers: cached.headers,
       });
     }
-    return cached ?? fetch(event.request);
+    if (cached) return cached;
+    const response = await fetch(event.request);
+    if (runtime && response.status === 200 && !response.redirected) {
+      try {
+        await cache.put(key, response.clone());
+      } catch {
+        /* ignore quota or storage write errors and still serve the network response */
+      }
+    }
+    return response;
   })());
 });

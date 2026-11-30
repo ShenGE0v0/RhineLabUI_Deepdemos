@@ -1,6 +1,6 @@
 # 设计规范
 
-本文档为 **DEEPDEMOS 档案库** 当前生效的设计与交互规范（唯一设计真相）。资产制作流程与 Blender 参数见 [3D 资产研发](../../design-preview/README.md)，开发与交付约定见 [开发规范与交付流程](AGENTS.md)。
+本文档为 **DEEPDEMOS 档案库** 当前生效的设计与交互规范（唯一设计真相）。资产制作流程与 Blender 参数见 `../../design-preview/README.md`，开发与交付约定见 [开发规范与交付流程](AGENTS.md)。
 
 ---
 
@@ -8,7 +8,32 @@
 
 1. **纯正无底设计，尽可能简洁（第一原则）**：所有前端浮层、轻提示（`#toast`）、状态标签与模型票数列表均采用彻底的无底排版，直接落在暖纸留白区上方；必须做到**零底色、零渐变散雾底衬、零光晕描边、零边框阴影卡片，以及 `:hover` / `[data-active="true"]` 零背景色填充**。视觉反馈仅通过字重与色彩层级、聚光灯式 `opacity` 衰减及唯一共享的左侧 `2.5px` 炭黑（`#171410`）竖条传递（启用由圆点对称拉长、切换平滑弹性滑动、静置 `3.5s` 从两侧对称收起为小圆点留驻并可重新展开；面板折叠时先收点再随图标同 `cubic-bezier(0.22, 1, 0.36, 1)` 飞升停靠至激活图标正下方，展开时随图标回落再拉伸成长条，取消排序时缩点淡出隐藏）。
 2. **排版与留白优先**：信息层级由字号、字距、位置与颜色关系承担，能去掉的线框、徽章和容器一律去掉。
-3. **统一动效语言**：3D 展览板卡承担视觉主体，UI 文字不抢镜；`#toast` 入场（`720ms`）与出场（`820ms`）、右上角标题（`#clean-archive-title`）、封面预览、模型票数面板以及通过 [mist-dissolve-surface.ts](../src/mist-dissolve-surface.ts)（`MistDissolveSurface` / `MistModalTransition`）驱动的 `#mobile-dock`、`#mobile-detail-back`、`#mobile-detail-sheet`、`.terminal-modal` 均共用 [mist-etch-dissolve.ts](../src/mist-etch-dissolve.ts) 的 8 层微蚀刻 SVG `<mask>` + 光学柔焦位移消融节奏。
+3. **统一动效语言（全站强制规范）**：**所有** 2D 界面浮层、触屏控件、详情阅读层、弹窗与 3D 透明触发文案，在**入场（`reveal`）、转场／切档／拉起（`switch` / `morph`）与离场／收起（`hide`）** 全生命周期中，必须统一使用 [mist-etch-dissolve.ts](../src/mist-etch-dissolve.ts) 与 [mist-dissolve-surface.ts](../src/mist-dissolve-surface.ts) 定义的 **8 层对角微粒蚀刻 SVG `<mask>` + 光雾散焦凝结／泛白 + 微距浮升** 动画语言（3D 玻璃贴纸下方开关使用同源微蚀雾化 GPU 着色器）。不得在新功能或改版中退回普通 CSS `opacity` 淡入淡出、硬切 `display: none` 或 `translateY` 抽屉滑入滑出（仅大气雾层 `.archive-atmosphere` 与 `.modal-backdrop` 允许在同步微蚀溶解时叠加纯透明度过渡）。
+
+### 统一入场 / 转场 / 离场动画规范（唯一真相）
+
+1. **标准参数（三档时长、缓动与位姿）**：
+   - **入场 / 回归（Reveal，`mode: "state"`）**：标准时长 **`720 ms`**（`MIST_RETURN_DURATION_MS`；模型票数首次开场展开为 `1.2 s`）。采用 `easeMistReveal` + `easeOutCubic`，元素从下方微浮凝结就位（`dy`: 文字 `+12 px → 0`、图标 `+10 px → 0`、封面 `+12 px → 0`；`scale` 轻微回正；`blur`: `5.0–6.0 px → 0`；高光泛白 `bloomPeak`: `+15%～+18%`），含厂商图标时图标略领跑文字（`0.04–0.12`）。
+   - **转场 / 切档 / 拉起（Switch / Morph，`mode: "switch"`）**：标准时长 **`520 ms`**（`MIST_SWITCH_DURATION_MS`；双层切档时旧层 `0–62%` 上浮散焦淡出、新层 `14–100%` 微粒凝结入位；`.terminal-modal` 弹窗入场 `520 ms` 配背景 `280 ms` 渐显、退场 `340 ms` 配背景同步 `340 ms` 渐隐）。采用轻量化 `switch` 档振幅（`dy`: `5.5–7.5 px`、`blurMax`: `4.2–6.0 px`、`bloomPeak`: `+10%～+13%`）。
+   - **离场 / 收起（Hide）**：标准退场时长 **`820 ms`**（`MIST_HIDE_DURATION_MS`，用于总览切入 `detail` 时右上角标题/封面/票数面板/触屏底栏、`#toast` 与 3D「查看详情 →」同步退场）；辅助或轻量化触屏退出按节拍收短（`#mobile-detail-back` **`420 ms`**、`#mobile-detail-sheet` 收起/离开 **`380 ms`**、`.terminal-modal` 关闭 **`340 ms`**）。采用 `easeOutQuad`，元素向上微浮散焦消散（`dy`: `0 → -9/-11/-12 px`、`blur`: `0 → 5.5–7.5 px`）。
+
+2. **全界面覆盖清单**：
+
+| 界面元素 / 模块 | 驱动机制 | 入场（Reveal） | 转场 / 拉起（Switch / Morph） | 离场 / 收起（Hide） |
+| --- | --- | --- | --- | --- |
+| `#clean-archive-title`（[block-dissolve-title.ts](../src/block-dissolve-title.ts)） | `mist-etch-dissolve.ts` | `720 ms`（图标领先文字） | `520 ms` 双层 `switch` | `820 ms`（文字领先图标） |
+| `#clean-archive-cover`（[clean-cover-preview.ts](../src/clean-cover-preview.ts)） | `mist-etch-dissolve.ts` | `720 ms`（`14×9` 外壳掩膜） | `520 ms` 双画布 `morph`（连扫 `85/220 ms` 合批） | `820 ms`（支持中途逆接续） |
+| `#model-votes-panel`（[model-votes-panel.ts](../src/model-votes-panel.ts)） | `mist-etch-dissolve.ts` | `1.2 s` 开场展开 / `720 ms` 回归 | 飞移折返 `cubic-bezier(0.22, 1, 0.36, 1)` | `820 ms` 6 块错峰上浮消散 |
+| `#toast`（[mist-dissolve-toast.ts](../src/mist-dissolve-toast.ts)） | `mist-etch-dissolve.ts` | `720 ms`（`10×4` 文字掩膜） | 重新触发先中止旧动画再 `720 ms` 显现 | `820 ms` 上浮微蚀退场 |
+| `#mobile-dock` / `#mobile-detail-back`（[main.ts](../src/main.ts)） | `MistDissolveSurface` | `720 ms`（`data-visibility="revealing"`） | 按模式与入场信号互锁切换 | `820 ms` / `420 ms`（`data-visibility="hiding"`） |
+| `#mobile-detail-sheet` 竖屏阅读层（[main.ts](../src/main.ts)） | `MistDissolveSurface` | `720 ms` 底栏/正文分段错峰（头 → 图标 → 标题 → 模型 → 节 → 脚） | `bar ↔ open` 与 `.archive-atmosphere::before`/`::after` `0.52 s` 雾效同步 | `380 ms`（`closing-open` / `closing-bar`） |
+| `.terminal-modal` 检索弹窗（[main.ts](../src/main.ts)） | `MistModalTransition` | `520 ms`（`switch` 档全子块错峰 + 背景 `280 ms` 渐显） | 保持全页结构稳定、筛选实时更新 | `340 ms`（`switch` 档反向蚀刻 + 背景同步 `340 ms` 渐隐） |
+| 3D「查看详情 → / 收起详情 ←」（[scene.ts](../src/scene.ts)） | 同源微蚀雾化 GPU 着色器 | `720 ms`（`detail >= 0.45` 触发） | `520 ms` 跨层微蚀互溶 | `820 ms` 随离场同步溶解 |
+
+3. **工程与无障碍约束**：
+   - **零内联样式残留**：所有 DOM 控制器在 `reveal` / `hide` 完成、`cancel()`、`finish()` 与 `dispose()` 时，必须调用 `clearMistEtchStyles()` 剥离 `mask-image`、`-webkit-mask-image`、`transform`、`filter` 与 `opacity`，不干扰 `.search-results`、`.mobile-sheet-scroll` 滚动或 `sticky` 顶栏；`.clean-archive-title` 在溶解结束后恢复 `overflow-x: clip`。
+   - **退场防误触与焦点保护**：元素处于 `hiding`、`closing-open` 或 `closing-bar` 退场阶段时，必须同步施加 `pointer-events: none` 与 `inert = true`；隐藏容器或子按钮前，必须先显露目标焦点元素或将焦点安全迁回 `#three-scene`。
+   - **减弱动效与后台降级**：当 `!motionActive("surfaceTransitions")`、`prefers-reduced-motion: reduce` 或 `document.hidden` 为真时，严禁启动 `requestAnimationFrame` 溶解循环，所有显隐、拉起与收起必须零延迟同步落定至最终状态并触发完成回调。
 
 ---
 
@@ -24,7 +49,7 @@
 | 触屏入口与竖屏阅读层 | 粗指针（`pointer: coarse`）采用纯无底原生交互与标题同款的 8 层微粒对角蚀刻 + 光雾散焦凝结动画（[mist-dissolve-surface.ts](../src/mist-dissolve-surface.ts)）：总览态 `#mobile-dock` 提供 `检索` 入口（竖屏停靠右下角与左下票数栏左右呼应、横屏停靠左下角；`44 px` 物理命中区，入场暂隐、就绪后同步溶解显现），且 `#clean-archive-cover` 在有封面时支持轻触直达详情；`detail` 态 `#mobile-detail-back` 在竖屏左上（`max(6px, calc(var(--top-edge) - 10px))`）/ 横屏左下溶解显现「← 返回」。竖屏触屏改由专属杂志风无底阅读层 `#mobile-detail-sheet` 呈现详情（并隐藏右侧微缩 3D 抽出卡与 `#detail-access`）：`bar` 态位于安全区底部给出「展开详情 ↑ ｜ 打开原作品 ↗」；`open` 态自 `47%`（平板竖屏 `48%`、`max-width: 640px`）起以发丝线顶栏、厂商图标领跑标题与分段微粒蚀刻+光雾浮升显现/收拢正文及底栏，`.archive-atmosphere::before`/`::after` 在 `0.52 s` 内交叉淡换为 `0%..42%` 全透明上方窗，3D 卡匣同步平滑抬升至上半区（`frameCenterY: 0.44 → 0.25/0.245`、`frameHeight → 0.35/0.34`、`opacity: 1` 全彩清晰不被压暗），`.terminal-modal` 检索弹窗亦共用同款 `MistModalTransition` 错峰微粒蚀刻进出场，无提示词或无外链时对应控件 `[hidden]`，离开详情或减少动态效果同步归零复位。 |
 | 手机与平板三档排版 | [viewport-layout.ts](../src/viewport-layout.ts) 将视口分为 `desktop`（`!coarse && w>=1200 && h>=640 && aspect>=1.15`）、`phone`（竖屏窄边 `<600` 或横屏 `h<540`）与 `tablet`（其余全部平板尺寸）三档；`phone` 与 `tablet` 均以原生 1:1 CSS 像素渲染（消除平板横屏缩放模糊）。竖屏总览 `previewY = 0.44`（手机 `overviewWidthSpan = 7.56`、平板 `8.4`）；手机竖屏 `< 400 px` 收拢票数栏仅留图标与计数避让右下 `#mobile-dock`；手机横屏票数面板默认收拢且详情放大 3D 构图（`frameHeight = 0.86`、`edgeSafe = 0.04`、`maxWidth = 0.92`）；检索弹窗在手机与平板上转为全幅暖纸页面（单行横向可滚分类条配 `2 px` 激活底线、`16 px` 输入框防 iOS 缩放、`56 px` 触控行，平板正文居中限制 `720 px`）。`#viewport` 补 `100vh` 回退以兼容旧版 iOS。 |
 
-> **统一动效硬性口径**：全站所有 UI 入场、转场／切档／拉起与离场／收起动画参数、覆盖清单与无障碍降级约束统一以 [网页交接 · 统一入场 / 转场 / 离场动画规范](HANDOFF.md#统一入场--转场--离场动画规范) 为准，不得退回普通淡入淡出或滑入抽出过渡。
+> **统一动效硬性口径**：全站所有 UI 入场、转场／切档／拉起与离场／收起动画参数、覆盖清单与无障碍降级约束以本文 [§0 统一入场 / 转场 / 离场动画规范](#统一入场--转场--离场动画规范唯一真相) 为唯一真相，不得退回普通淡入淡出或滑入抽出过渡。
 
 ---
 

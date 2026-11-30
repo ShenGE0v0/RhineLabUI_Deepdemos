@@ -1,4 +1,7 @@
-import { archiveColumns, columnFiles, fileLocation } from "./data.ts";
+import {
+  defaultArchiveStore,
+  type ArchiveDataSource,
+} from "./data.ts";
 
 export type ArchiveCell = { lane: number; row: number };
 export type ArchiveNavigation =
@@ -31,8 +34,12 @@ export function nearestOccurrence(
   return value + Math.floor((center - value + period / 2) / period) * period;
 }
 
-export function fileAtCell({ lane, row }: ArchiveCell, rowOrigin = 0) {
-  const files = columnFiles(wrap(lane, archiveColumns.length));
+export function fileAtCell(
+  { lane, row }: ArchiveCell,
+  rowOrigin = 0,
+  data: ArchiveDataSource = defaultArchiveStore,
+) {
+  const files = data.columnFiles(wrap(lane, data.archiveColumns.length));
   return files[wrap(row - 12 + wrap(rowOrigin, files.length), files.length)];
 }
 
@@ -41,10 +48,11 @@ export function selectionCell(
   current: ArchiveCell,
   navigation?: ArchiveNavigation,
   rowOrigin = 0,
+  data: ArchiveDataSource = defaultArchiveStore,
 ): ArchiveCell {
   if (navigation && "cell" in navigation) return { ...navigation.cell };
-  const next = fileLocation(index);
-  const period = columnFiles(next.lane).length;
+  const next = data.fileLocation(index);
+  const period = data.columnFiles(next.lane).length;
   const row = nearestOccurrence(
     next.row - wrap(rowOrigin, period),
     current.row,
@@ -57,7 +65,7 @@ export function selectionCell(
     lane:
       navigation?.axis === "lane"
         ? current.lane + navigation.direction
-        : nearestOccurrence(next.lane, current.lane, archiveColumns.length),
+        : nearestOccurrence(next.lane, current.lane, data.archiveColumns.length),
     row,
   };
 }

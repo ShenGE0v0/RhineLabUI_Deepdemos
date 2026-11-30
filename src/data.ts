@@ -96,6 +96,44 @@ export type ArchiveDataChangeEvent = { version: number; datasetVersion: number }
 
 type ArchiveDataListener = (event: ArchiveDataChangeEvent) => void;
 
+/** Read-only view consumed by rendering and loop modules (decoupled from singletons). */
+export interface ArchiveDataSource {
+  readonly records: readonly ArchiveRecord[];
+  readonly categories: readonly string[];
+  readonly archiveColumns: readonly string[];
+  columnFiles(lane: number): readonly number[];
+  fileLocation(index: number): { lane: number; row: number; slot: number };
+  fileAtSlot(slot: number): number;
+  resolveRecordCover(record: ArchiveRecord | undefined, index: number): string | null;
+  resolveRecordPrompt(record: ArchiveRecord | undefined): string;
+}
+
+export interface ArchiveStore extends ArchiveDataSource {
+  readonly records: ArchiveRecord[];
+  readonly categories: string[];
+  readonly archiveColumns: string[];
+  setArchiveDataset(
+    input: ArchiveDatasetInput | ArchiveRecordInput[],
+  ): ArchiveDatasetSnapshot;
+  getActiveModelSortId(): string | null;
+  sortArchiveByModel(target: ArchiveModelSortTarget | null): {
+    activeId: string | null;
+    matchCount: number;
+    changed: boolean;
+  };
+  updateArchiveRecord(
+    idOrIndex: string | number,
+    patch: Partial<ArchiveRecordInput>,
+  ): ArchiveDataChangeEvent | null;
+  setCoverResolver(resolver: ArchiveCoverResolver | null): void;
+  getArchiveDataVersion(): number;
+  getArchiveDatasetVersion(): number;
+  getArchiveBookmarkScope(): string | null;
+  hasStableArchiveId(id: string): boolean;
+  getArchiveDatasetSnapshot(): ArchiveDatasetSnapshot;
+  subscribeArchiveData(listener: ArchiveDataListener): () => void;
+}
+
 const ALL_CATEGORY_LABEL = "全部作品";
 const DEFAULT_CATEGORY = "默认分类";
 const DEFAULT_FINDING = "外部数据输入记录";
@@ -279,107 +317,6 @@ export function normalizeArchiveDataset(
   };
 }
 
-export const records: ArchiveRecord[] = [];
-export const categories: string[] = [];
-export const archiveColumns: string[] = [];
-
-let dataVersion = 0;
-let datasetVersion = 0;
-let slotStride = 32;
-let laneFilesCache: number[][] = [];
-let locationCache: Array<{ lane: number; row: number; slot: number }> = [];
-let baseRecordsOrder: ArchiveRecord[] = [];
-let baseColumnsOrder: string[] = [];
-let activeModelSortId: string | null = null;
-let globalCoverResolver: ArchiveCoverResolver | null = null;
-let datasetCoverResolver: ArchiveCoverResolver | null | undefined;
-/** Reserved bookmark namespace: `"builtin"`, `"external:<scope>"` or `null`. */
-let bookmarkScope: string | null = null;
-let stableRecordIds = new Set<string>();
-const listeners = new Set<ArchiveDataListener>();
-
-function rebuildIndexCaches() {
-  const laneBuckets = new Map<string, number[]>();
-  for (const col of archiveColumns) {
-    laneBuckets.set(col, []);
-  }
-  records.forEach((record, index) => {
-    let bucket = laneBuckets.get(record.category);
-    if (!bucket) {
-      bucket = [];
-      laneBuckets.set(record.category, bucket);
-      archiveColumns.push(record.category);
-    }
-    bucket.push(index);
-  });
-  const nonEmptyColumns = archiveColumns.filter(
-    (col) => (laneBuckets.get(col)?.length ?? 0) > 0,
-  );
-  archiveColumns.splice(0, archiveColumns.length, ...nonEmptyColumns);
-  const activeSet = new Set(archiveColumns);
-  const nonEmptyCategories = categories
-    .slice(1)
-    .filter((cat) => activeSet.has(cat));
-  for (const col of archiveColumns) {
-    if (!nonEmptyCategories.includes(col)) nonEmptyCategories.push(col);
-  }
-  categories.splice(
-    0,
-    categories.length,
-    ALL_CATEGORY_LABEL,
-    ...nonEmptyCategories,
-  );
-
-  laneFilesCache = archiveColumns.map((col) => laneBuckets.get(col) ?? []);
-  const maxLaneLength = laneFilesCache.reduce(
-    (max, files) => Math.max(max, files.length),
-    0,
-  );
-  slotStride = Math.max(32, 12 + maxLaneLength);
-  locationCache = new Array(records.length);
-  laneFilesCache.forEach((files, lane) => {
-    files.forEach((recordIndex, pos) => {
-      const row = 12 + pos;
-      locationCache[recordIndex] = { lane, row, slot: lane * slotStride + row };
-    });
-  });
-}
-
-function emitDataChange(event: ArchiveDataChangeEvent) {
-  for (const listener of [...listeners]) {
-    if (event.version !== dataVersion) break;
-    try {
-      listener(event);
-    } catch (error) {
-      console.error("[archive] 数据变更监听器执行失败。", error);
-    }
-  }
-}
-
-export function setArchiveDataset(
-  input: ArchiveDatasetInput | ArchiveRecordInput[],
-): ArchiveDatasetSnapshot {
-  const normalized = normalizeArchiveDataset(input);
-  records.splice(0, records.length, ...normalized.records);
-  archiveColumns.splice(0, archiveColumns.length, ...normalized.columns);
-  categories.splice(
-    0,
-    categories.length,
-    ALL_CATEGORY_LABEL,
-    ...normalized.categories,
-  );
-  datasetCoverResolver = normalized.coverResolver;
-  bookmarkScope = normalized.bookmarkScope ? `external:${normalized.bookmarkScope}` : null;
-  stableRecordIds = normalized.stableIds;
-  rebuildIndexCaches();
-  baseRecordsOrder = [...records];
-  baseColumnsOrder = [...archiveColumns];
-  activeModelSortId = null;
-  datasetVersion = ++dataVersion;
-  emitDataChange({ kind: "replace", version: dataVersion, datasetVersion });
-  return getArchiveDatasetSnapshot();
-}
-
 function normalizeModelKey(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
@@ -403,241 +340,387 @@ function modelMatchTier(
   return 2;
 }
 
-export function getActiveModelSortId(): string | null {
-  return activeModelSortId;
-}
-
-export function sortArchiveByModel(target: ArchiveModelSortTarget | null): {
-  activeId: string | null;
-  matchCount: number;
-  changed: boolean;
-} {
-  if (target === null) {
-    if (activeModelSortId === null) {
-      return { activeId: null, matchCount: 0, changed: false };
-    }
-    records.splice(0, records.length, ...baseRecordsOrder);
-    archiveColumns.splice(0, archiveColumns.length, ...baseColumnsOrder);
-    activeModelSortId = null;
-    rebuildIndexCaches();
-    dataVersion++;
-    emitDataChange({ kind: "reorder", version: dataVersion, datasetVersion });
-    return { activeId: null, matchCount: records.length, changed: true };
-  }
-
-  const targetKey = normalizeModelKey(target.name);
-  const scored = baseRecordsOrder.map((record, index) => ({
-    record,
-    index,
-    tier: modelMatchTier(record, target, targetKey, target.provider),
-  }));
-  const matchCount = scored.reduce(
-    (sum, item) => sum + (item.tier < 2 ? 1 : 0),
-    0,
-  );
-  if (matchCount === 0) {
-    return { activeId: activeModelSortId, matchCount: 0, changed: false };
-  }
-
-  const colStats = new Map<
-    string,
-    { bestTier: number; matchCount: number; recordCount: number; order: number }
-  >();
-  baseColumnsOrder.forEach((col, order) => {
-    colStats.set(col, { bestTier: 2, matchCount: 0, recordCount: 0, order });
-  });
-  for (const item of scored) {
-    let stat = colStats.get(item.record.category);
-    if (!stat) {
-      stat = { bestTier: 2, matchCount: 0, recordCount: 0, order: colStats.size };
-      colStats.set(item.record.category, stat);
-    }
-    stat.recordCount++;
-    if (item.tier < stat.bestTier) stat.bestTier = item.tier;
-    if (item.tier < 2) stat.matchCount++;
-  }
-
-  const sortedColumns = [...colStats.entries()]
-    .filter(([, stat]) => stat.recordCount > 0)
-    .sort(([, a], [, b]) => {
-      if (a.bestTier !== b.bestTier) return a.bestTier - b.bestTier;
-      if (a.matchCount !== b.matchCount) return b.matchCount - a.matchCount;
-      return a.order - b.order;
-    })
-    .map(([col]) => col);
-
-  const colRank = new Map<string, number>();
-  sortedColumns.forEach((col, rank) => colRank.set(col, rank));
-
-  scored.sort((a, b) => {
-    const rankA = colRank.get(a.record.category) ?? 0;
-    const rankB = colRank.get(b.record.category) ?? 0;
-    if (rankA !== rankB) return rankA - rankB;
-    if (a.tier !== b.tier) return a.tier - b.tier;
-    return a.index - b.index;
-  });
-
-  records.splice(
-    0,
-    records.length,
-    ...scored.map((item) => item.record),
-  );
-  archiveColumns.splice(0, archiveColumns.length, ...sortedColumns);
-  activeModelSortId = target.id;
-  rebuildIndexCaches();
-  dataVersion++;
-  emitDataChange({ kind: "reorder", version: dataVersion, datasetVersion });
-  return { activeId: activeModelSortId, matchCount, changed: true };
-}
-
-export function updateArchiveRecord(
-  idOrIndex: string | number,
-  patch: Partial<ArchiveRecordInput>,
-): ArchiveDataChangeEvent | null {
-  if (typeof idOrIndex === "number" && !Number.isFinite(idOrIndex)) {
-    return null;
-  }
-  const index =
-    typeof idOrIndex === "number"
-      ? Math.trunc(idOrIndex)
-      : records.findIndex((r) => r.id === idOrIndex);
-  if (index < 0 || index >= records.length) return null;
-
-  const current = records[index];
-  const previousStableId = hasStableArchiveId(current.id);
-  const mergedInput: ArchiveRecordInput = {
-    ...current,
-    ...patch,
-    id: cleanText(patch.id, current.id),
-    cover: patch.cover === null ? undefined : (patch.cover ?? current.cover),
-    stats: patch.stats === null ? undefined : (patch.stats ?? current.stats),
-  };
-  const usedIds = new Set(
-    records.filter((_, i) => i !== index).map((r) => r.id),
-  );
-  const next = normalizeRecord(mergedInput, index, usedIds, current.category);
-  const categoryChanged = next.category !== current.category;
-  records[index] = next;
-  const baseIdx = baseRecordsOrder.findIndex((item) => item.id === current.id);
-  if (baseIdx >= 0) {
-    baseRecordsOrder[baseIdx] = next;
-  }
-  if (next.id !== current.id) {
-    stableRecordIds.delete(current.id);
-    if (next.id === cleanText(patch.id)) stableRecordIds.add(next.id);
-  }
-
-  dataVersion++;
-  if (categoryChanged) {
-    if (!archiveColumns.includes(next.category)) {
-      archiveColumns.push(next.category);
-    }
-    if (!baseColumnsOrder.includes(next.category)) {
-      baseColumnsOrder.push(next.category);
-    }
-    if (!categories.includes(next.category)) {
-      categories.push(next.category);
-    }
-    rebuildIndexCaches();
-  }
-
-  const event: ArchiveDataChangeEvent = {
-    kind: "update",
-    version: dataVersion,
-    datasetVersion,
-    updatedIndex: index,
-    previousRecord: current,
-    previousStableId,
-    layoutChanged: categoryChanged,
-    statsChanged: Object.hasOwn(patch, "stats"),
-  };
-  emitDataChange(event);
-  return event;
-}
-
-export function setCoverResolver(resolver: ArchiveCoverResolver | null) {
-  globalCoverResolver = resolver;
-  datasetCoverResolver = undefined;
-  dataVersion++;
-  emitDataChange({ kind: "cover-resolver", version: dataVersion, datasetVersion });
-}
-
-export function resolveRecordCover(
-  record: ArchiveRecord | undefined,
-  index: number,
-): string | null {
-  if (!record?.cover) return null;
-  const activeCoverResolver = datasetCoverResolver === undefined
-    ? globalCoverResolver
-    : datasetCoverResolver;
-  if (!activeCoverResolver) return record.cover;
-  try {
-    return sanitizeCoverUrl(activeCoverResolver(record.cover, record, index)) ?? null;
-  } catch (error) {
-    console.warn("[archive] coverResolver 执行失败，回退原始封面地址。", error);
-    return record.cover;
-  }
-}
-
 export function resolveRecordPrompt(record: ArchiveRecord | undefined): string {
   return record?.prompt?.trim() ?? "";
 }
 
-export function getArchiveDataVersion() {
-  return dataVersion;
-}
+/**
+ * Create an isolated archive data store instance.
+ * Useful for multi-instance rendering, isolated unit tests, or custom host wiring.
+ */
+export function createArchiveStore(
+  initialDataset: ArchiveDatasetInput | ArchiveRecordInput[] = defaultDataset,
+  options: { builtin?: boolean } = {},
+): ArchiveStore {
+  const records: ArchiveRecord[] = [];
+  const categories: string[] = [];
+  const archiveColumns: string[] = [];
 
-export function getArchiveDatasetVersion() {
-  return datasetVersion;
-}
+  let dataVersion = 0;
+  let datasetVersion = 0;
+  let slotStride = 32;
+  let laneFilesCache: number[][] = [];
+  let locationCache: Array<{ lane: number; row: number; slot: number }> = [];
+  let baseRecordsOrder: ArchiveRecord[] = [];
+  let baseColumnsOrder: string[] = [];
+  let activeModelSortId: string | null = null;
+  let globalCoverResolver: ArchiveCoverResolver | null = null;
+  let datasetCoverResolver: ArchiveCoverResolver | null | undefined;
+  /** Reserved bookmark namespace: `"builtin"`, `"external:<scope>"` or `null`. */
+  let bookmarkScope: string | null = null;
+  let stableRecordIds = new Set<string>();
+  const listeners = new Set<ArchiveDataListener>();
 
-export function getArchiveBookmarkScope() {
-  return bookmarkScope;
-}
+  function rebuildIndexCaches() {
+    const laneBuckets = new Map<string, number[]>();
+    for (const col of archiveColumns) {
+      laneBuckets.set(col, []);
+    }
+    records.forEach((record, index) => {
+      let bucket = laneBuckets.get(record.category);
+      if (!bucket) {
+        bucket = [];
+        laneBuckets.set(record.category, bucket);
+        archiveColumns.push(record.category);
+      }
+      bucket.push(index);
+    });
+    const nonEmptyColumns = archiveColumns.filter(
+      (col) => (laneBuckets.get(col)?.length ?? 0) > 0,
+    );
+    archiveColumns.splice(0, archiveColumns.length, ...nonEmptyColumns);
+    const activeSet = new Set(archiveColumns);
+    const nonEmptyCategories = categories
+      .slice(1)
+      .filter((cat) => activeSet.has(cat));
+    for (const col of archiveColumns) {
+      if (!nonEmptyCategories.includes(col)) nonEmptyCategories.push(col);
+    }
+    categories.splice(
+      0,
+      categories.length,
+      ALL_CATEGORY_LABEL,
+      ...nonEmptyCategories,
+    );
 
-export function hasStableArchiveId(id: string) {
-  return stableRecordIds.has(id);
-}
+    laneFilesCache = archiveColumns.map((col) => laneBuckets.get(col) ?? []);
+    const maxLaneLength = laneFilesCache.reduce(
+      (max, files) => Math.max(max, files.length),
+      0,
+    );
+    slotStride = Math.max(32, 12 + maxLaneLength);
+    locationCache = new Array(records.length);
+    laneFilesCache.forEach((files, lane) => {
+      files.forEach((recordIndex, pos) => {
+        const row = 12 + pos;
+        locationCache[recordIndex] = { lane, row, slot: lane * slotStride + row };
+      });
+    });
+  }
 
-export function getArchiveDatasetSnapshot(): ArchiveDatasetSnapshot {
+  function emitDataChange(event: ArchiveDataChangeEvent) {
+    for (const listener of [...listeners]) {
+      if (event.version !== dataVersion) break;
+      try {
+        listener(event);
+      } catch (error) {
+        console.error("[archive] 数据变更监听器执行失败。", error);
+      }
+    }
+  }
+
+  function getArchiveDatasetSnapshot(): ArchiveDatasetSnapshot {
+    return {
+      version: dataVersion,
+      records: records.map((record) => ({
+        ...record,
+        findings: [...record.findings],
+        stats: record.stats ? { ...record.stats } : undefined,
+      })),
+      columns: [...archiveColumns],
+      categories: categories.slice(1),
+    };
+  }
+
+  function setArchiveDataset(
+    input: ArchiveDatasetInput | ArchiveRecordInput[],
+  ): ArchiveDatasetSnapshot {
+    const normalized = normalizeArchiveDataset(input);
+    records.splice(0, records.length, ...normalized.records);
+    archiveColumns.splice(0, archiveColumns.length, ...normalized.columns);
+    categories.splice(
+      0,
+      categories.length,
+      ALL_CATEGORY_LABEL,
+      ...normalized.categories,
+    );
+    datasetCoverResolver = normalized.coverResolver;
+    bookmarkScope = normalized.bookmarkScope
+      ? `external:${normalized.bookmarkScope}`
+      : null;
+    stableRecordIds = normalized.stableIds;
+    rebuildIndexCaches();
+    baseRecordsOrder = [...records];
+    baseColumnsOrder = [...archiveColumns];
+    activeModelSortId = null;
+    datasetVersion = ++dataVersion;
+    emitDataChange({ kind: "replace", version: dataVersion, datasetVersion });
+    return getArchiveDatasetSnapshot();
+  }
+
+  function sortArchiveByModel(target: ArchiveModelSortTarget | null): {
+    activeId: string | null;
+    matchCount: number;
+    changed: boolean;
+  } {
+    if (target === null) {
+      if (activeModelSortId === null) {
+        return { activeId: null, matchCount: 0, changed: false };
+      }
+      records.splice(0, records.length, ...baseRecordsOrder);
+      archiveColumns.splice(0, archiveColumns.length, ...baseColumnsOrder);
+      activeModelSortId = null;
+      rebuildIndexCaches();
+      dataVersion++;
+      emitDataChange({ kind: "reorder", version: dataVersion, datasetVersion });
+      return { activeId: null, matchCount: records.length, changed: true };
+    }
+
+    const targetKey = normalizeModelKey(target.name);
+    const scored = baseRecordsOrder.map((record, index) => ({
+      record,
+      index,
+      tier: modelMatchTier(record, target, targetKey, target.provider),
+    }));
+    const matchCount = scored.reduce(
+      (sum, item) => sum + (item.tier < 2 ? 1 : 0),
+      0,
+    );
+    if (matchCount === 0) {
+      return { activeId: activeModelSortId, matchCount: 0, changed: false };
+    }
+
+    const colStats = new Map<
+      string,
+      { bestTier: number; matchCount: number; recordCount: number; order: number }
+    >();
+    baseColumnsOrder.forEach((col, order) => {
+      colStats.set(col, { bestTier: 2, matchCount: 0, recordCount: 0, order });
+    });
+    for (const item of scored) {
+      let stat = colStats.get(item.record.category);
+      if (!stat) {
+        stat = {
+          bestTier: 2,
+          matchCount: 0,
+          recordCount: 0,
+          order: colStats.size,
+        };
+        colStats.set(item.record.category, stat);
+      }
+      stat.recordCount++;
+      if (item.tier < stat.bestTier) stat.bestTier = item.tier;
+      if (item.tier < 2) stat.matchCount++;
+    }
+
+    const sortedColumns = [...colStats.entries()]
+      .filter(([, stat]) => stat.recordCount > 0)
+      .sort(([, a], [, b]) => {
+        if (a.bestTier !== b.bestTier) return a.bestTier - b.bestTier;
+        if (a.matchCount !== b.matchCount) return b.matchCount - a.matchCount;
+        return a.order - b.order;
+      })
+      .map(([col]) => col);
+
+    const colRank = new Map<string, number>();
+    sortedColumns.forEach((col, rank) => colRank.set(col, rank));
+
+    scored.sort((a, b) => {
+      const rankA = colRank.get(a.record.category) ?? 0;
+      const rankB = colRank.get(b.record.category) ?? 0;
+      if (rankA !== rankB) return rankA - rankB;
+      if (a.tier !== b.tier) return a.tier - b.tier;
+      return a.index - b.index;
+    });
+
+    records.splice(
+      0,
+      records.length,
+      ...scored.map((item) => item.record),
+    );
+    archiveColumns.splice(0, archiveColumns.length, ...sortedColumns);
+    activeModelSortId = target.id;
+    rebuildIndexCaches();
+    dataVersion++;
+    emitDataChange({ kind: "reorder", version: dataVersion, datasetVersion });
+    return { activeId: activeModelSortId, matchCount, changed: true };
+  }
+
+  function updateArchiveRecord(
+    idOrIndex: string | number,
+    patch: Partial<ArchiveRecordInput>,
+  ): ArchiveDataChangeEvent | null {
+    if (typeof idOrIndex === "number" && !Number.isFinite(idOrIndex)) {
+      return null;
+    }
+    const index =
+      typeof idOrIndex === "number"
+        ? Math.trunc(idOrIndex)
+        : records.findIndex((r) => r.id === idOrIndex);
+    if (index < 0 || index >= records.length) return null;
+
+    const current = records[index];
+    const previousStableId = stableRecordIds.has(current.id);
+    const mergedInput: ArchiveRecordInput = {
+      ...current,
+      ...patch,
+      id: cleanText(patch.id, current.id),
+      cover: patch.cover === null ? undefined : (patch.cover ?? current.cover),
+      stats: patch.stats === null ? undefined : (patch.stats ?? current.stats),
+    };
+    const usedIds = new Set(
+      records.filter((_, i) => i !== index).map((r) => r.id),
+    );
+    const next = normalizeRecord(mergedInput, index, usedIds, current.category);
+    const categoryChanged = next.category !== current.category;
+    records[index] = next;
+    const baseIdx = baseRecordsOrder.findIndex((item) => item.id === current.id);
+    if (baseIdx >= 0) {
+      baseRecordsOrder[baseIdx] = next;
+    }
+    if (next.id !== current.id) {
+      stableRecordIds.delete(current.id);
+      if (next.id === cleanText(patch.id)) stableRecordIds.add(next.id);
+    }
+
+    dataVersion++;
+    if (categoryChanged) {
+      if (!archiveColumns.includes(next.category)) {
+        archiveColumns.push(next.category);
+      }
+      if (!baseColumnsOrder.includes(next.category)) {
+        baseColumnsOrder.push(next.category);
+      }
+      if (!categories.includes(next.category)) {
+        categories.push(next.category);
+      }
+      rebuildIndexCaches();
+    }
+
+    const event: ArchiveDataChangeEvent = {
+      kind: "update",
+      version: dataVersion,
+      datasetVersion,
+      updatedIndex: index,
+      previousRecord: current,
+      previousStableId,
+      layoutChanged: categoryChanged,
+      statsChanged: Object.hasOwn(patch, "stats"),
+    };
+    emitDataChange(event);
+    return event;
+  }
+
+  function setCoverResolver(resolver: ArchiveCoverResolver | null) {
+    globalCoverResolver = resolver;
+    datasetCoverResolver = undefined;
+    dataVersion++;
+    emitDataChange({ kind: "cover-resolver", version: dataVersion, datasetVersion });
+  }
+
+  function resolveRecordCover(
+    record: ArchiveRecord | undefined,
+    index: number,
+  ): string | null {
+    if (!record?.cover) return null;
+    const activeCoverResolver =
+      datasetCoverResolver === undefined
+        ? globalCoverResolver
+        : datasetCoverResolver;
+    if (!activeCoverResolver) return record.cover;
+    try {
+      return (
+        sanitizeCoverUrl(activeCoverResolver(record.cover, record, index)) ?? null
+      );
+    } catch (error) {
+      console.warn("[archive] coverResolver 执行失败，回退原始封面地址。", error);
+      return record.cover;
+    }
+  }
+
+  function columnFiles(lane: number) {
+    return laneFilesCache[lane] ?? [];
+  }
+
+  function fileLocation(index: number) {
+    return locationCache[index] ?? { lane: 0, row: 12, slot: 12 };
+  }
+
+  function fileAtSlot(slot: number) {
+    const files = columnFiles(Math.floor(slot / slotStride));
+    if (!files.length) return 0;
+    return files[
+      Math.max(0, Math.min(files.length - 1, (slot % slotStride) - 12))
+    ];
+  }
+
+  setArchiveDataset(initialDataset);
+  if (options.builtin) {
+    bookmarkScope = "builtin";
+    dataVersion = 0;
+    datasetVersion = 0;
+  }
+
   return {
-    version: dataVersion,
-    records: records.map((record) => ({
-      ...record,
-      findings: [...record.findings],
-      stats: record.stats ? { ...record.stats } : undefined,
-    })),
-    columns: [...archiveColumns],
-    categories: categories.slice(1),
+    records,
+    categories,
+    archiveColumns,
+    setArchiveDataset,
+    getActiveModelSortId: () => activeModelSortId,
+    sortArchiveByModel,
+    updateArchiveRecord,
+    setCoverResolver,
+    resolveRecordCover,
+    resolveRecordPrompt,
+    getArchiveDataVersion: () => dataVersion,
+    getArchiveDatasetVersion: () => datasetVersion,
+    getArchiveBookmarkScope: () => bookmarkScope,
+    hasStableArchiveId: (id: string) => stableRecordIds.has(id),
+    getArchiveDatasetSnapshot,
+    subscribeArchiveData: (listener: ArchiveDataListener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    columnFiles,
+    fileLocation,
+    fileAtSlot,
   };
 }
 
-export function subscribeArchiveData(listener: ArchiveDataListener) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+// Default store initialized synchronously with the bundled demo dataset so
+// modules and legacy checks see populated exports immediately at import time.
+export const defaultArchiveStore = createArchiveStore(defaultDataset, {
+  builtin: true,
+});
 
-export function columnFiles(lane: number) {
-  return laneFilesCache[lane] ?? [];
-}
+export const records: ArchiveRecord[] = defaultArchiveStore.records;
+export const categories: string[] = defaultArchiveStore.categories;
+export const archiveColumns: string[] = defaultArchiveStore.archiveColumns;
 
-export function fileLocation(index: number) {
-  return locationCache[index] ?? { lane: 0, row: 12, slot: 12 };
-}
-
-export function fileAtSlot(slot: number) {
-  const files = columnFiles(Math.floor(slot / slotStride));
-  if (!files.length) return 0;
-  return files[
-    Math.max(0, Math.min(files.length - 1, (slot % slotStride) - 12))
-  ];
-}
-
-// Initialize synchronously with the bundled demo dataset so modules and checks
-// see populated exports immediately at import time.
-setArchiveDataset(defaultDataset);
-bookmarkScope = "builtin";
-dataVersion = 0;
-datasetVersion = 0;
+export const setArchiveDataset = defaultArchiveStore.setArchiveDataset;
+export const getActiveModelSortId = defaultArchiveStore.getActiveModelSortId;
+export const sortArchiveByModel = defaultArchiveStore.sortArchiveByModel;
+export const updateArchiveRecord = defaultArchiveStore.updateArchiveRecord;
+export const setCoverResolver = defaultArchiveStore.setCoverResolver;
+export const resolveRecordCover = defaultArchiveStore.resolveRecordCover;
+export const getArchiveDataVersion = defaultArchiveStore.getArchiveDataVersion;
+export const getArchiveDatasetVersion = defaultArchiveStore.getArchiveDatasetVersion;
+export const getArchiveBookmarkScope = defaultArchiveStore.getArchiveBookmarkScope;
+export const hasStableArchiveId = defaultArchiveStore.hasStableArchiveId;
+export const getArchiveDatasetSnapshot = defaultArchiveStore.getArchiveDatasetSnapshot;
+export const subscribeArchiveData = defaultArchiveStore.subscribeArchiveData;
+export const columnFiles = defaultArchiveStore.columnFiles;
+export const fileLocation = defaultArchiveStore.fileLocation;
+export const fileAtSlot = defaultArchiveStore.fileAtSlot;

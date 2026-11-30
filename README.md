@@ -71,6 +71,7 @@ npm run check:content
 | [开发规范与交付流程](docs/AGENTS.md) | 技术边界、编码约束、命令速查和交付流程 |
 | [设计规范](docs/DESIGN.md) | 页面形态、阵列、卡匣、布光、卡面和动效 |
 | [总体审计与整改设计](docs/AUDIT.md) | 分领域审计结论、问题分级和整改迭代 |
+| [变更与复验记录](docs/CHANGELOG.md) | 里程碑合入和历次复验日志 |
 | [外部数据接入指南](docs/DATA-INTEGRATION.md) | 动态数据、`window.rhine` 和模型票数 |
 | [档案数据维护](content/README.md) | `archives.json` 的字段和导出校验 |
 | [Cloudflare 部署](docs/CLOUDFLARE-DEPLOYMENT.md) | 静态托管构建和缓存 |

@@ -29,7 +29,7 @@
 ```
 
 ### 方式二：URL 参数启动拉取（`?data=<json-url>`）
-访问 `/?data=/api/demos.json` 可在启动时加载 JSON。支持同源相对路径或启用 CORS 的 HTTP(S) 接口，等待上限也是 5 秒。PWA 预缓存内置档案、封面和模型，离线重开时如果无法取得外部数据，页面会载入内置演示档案。
+访问 `/?data=/api/demos.json` 可在启动时加载 JSON。支持同源相对路径或启用 CORS 的 HTTP(S) 接口，等待上限也是 5 秒。PWA 预缓存核心程序、内置档案与三维模型（封面与字体分片按需缓存），离线重开时如果无法取得外部数据，页面会载入内置演示档案。
 
 ### 方式三：运行时控制台／宿主 JS 接口（`window.rhine`）
 应用就绪后，可通过 `window.rhine` 动态替换全量数据、拉取远端接口、增量刷新单条记录或配置封面地址改写器：
@@ -121,3 +121,25 @@ await window.rhine.loadData("/api/works", {
 | `id` | 否 | 唯一标识，缺省根据 `name` 自动生成 |
 
 另可通过 `rhine.stats().modelVotes` 读取面板当前运行状态 `{ phase, expanded, count, activeSort }`。
+
+---
+
+## 4. 深链参数、模型重排与独立数据容器
+
+### 支持的 URL 查询参数
+
+| 参数 | 行为 |
+| --- | --- |
+| `?scene=archive` | 跳过启动门控直接进入总览阵列（调试与回归脚本使用）。 |
+| `?scene=detail` | 跳过启动门控直接进入当前档案的 3D 详情态（跳过总览预热）。 |
+| `?data=<json-url>` | 启动时从同源相对路径或支持 CORS 的 `http(s):` 地址拉取数据集（上限 5 秒，失败或超时回退内置 40 份演示数据）。 |
+| `?source=pwa` | `manifest.webmanifest` 主屏幕启动入口标记（由 PWA 清单携带，不影响路由逻辑）。 |
+
+### 模型重排与数据集替换行为
+
+- 调用 `rhine.sortByModel(idOrName)` 或点击左上角票数行触发 `sortArchiveByModel()` 时，数据层派发 `kind: "reorder"` 事件；在启用过渡与波浪动效的总览态下，场景执行约 `6.16 s` 的可打断重排动画（光条滑出 → 卡匣落槽 → 逐张压平 → 分帧切状态/清缓存/换面 → 奇偶排横移 1 列宽对穿 → 重播入场波与光条滑回）；开启减弱动效或处于详情态时零延迟落定。
+- 调用 `rhine.setData()` / `rhine.loadData()` 整体替换数据集派发 `kind: "replace"` 事件，会立即中止在途重排动画、重置模型排序，并在存在稳定 `id` 时优先保留当前选中项。
+
+### 独立 Store 工厂（模块化接入）
+
+`src/data.ts` 现提供 `createArchiveStore(initialDataset?)` 工厂与 `ArchiveDataSource` 只读接口；`ArchiveScene` 构造器第 5 参数支持直接注入自定义 `ArchiveDataSource`（缺省使用 `defaultArchiveStore`），用于隔离单测或多实例渲染场景。

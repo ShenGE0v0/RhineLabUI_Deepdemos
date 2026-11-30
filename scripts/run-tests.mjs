@@ -11,6 +11,7 @@ const requireBrowser =
 
 const UNIT_CHECKS = [
   ["--experimental-strip-types", "--test", "scripts/check-url.mjs"],
+  ["--experimental-strip-types", "--test", "scripts/check-store.mjs"],
   ["--experimental-strip-types", "--test", "scripts/check-content.mjs"],
   ["--experimental-strip-types", "scripts/check-viewport.mjs"],
   ["--experimental-strip-types", "scripts/check-model-votes.mjs"],
@@ -33,6 +34,7 @@ const UNIT_CHECKS = [
 const DATA_CHECKS = [
   ["scripts/export-records.mjs"],
   ["--experimental-strip-types", "--test", "scripts/check-url.mjs"],
+  ["--experimental-strip-types", "--test", "scripts/check-store.mjs"],
   ["--experimental-strip-types", "--test", "scripts/check-content.mjs"],
   ["--experimental-strip-types", "scripts/check-model-votes.mjs"],
 ];

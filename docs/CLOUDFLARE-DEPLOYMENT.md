@@ -8,10 +8,10 @@
 npm run build:cloudflare
 ```
 
-打包脚本（`scripts/package-cloudflare.mjs`）会先执行完整生产构建，再基于 `dist/pwa-build.json` 打包静态发行目录：
+打包脚本（`scripts/package-cloudflare.mjs`）会先执行完整生产构建，再按「**`dist/` 全量减显式黑名单**」规则打包静态发行目录（并对 `dist − 发行包 === 黑名单` 做差集校验；当前黑名单仅包含未哈希源 `assets/archive-cassette.glb` 与字体构建元文件 `upstream.css.txt` / `source.json` / `UPSTREAM-README.md`）：
 
-- **本地手动上传模式**：输出至 `release/cloudflare/<version>/`，并将本次版本目录、文件数与字节数写入 `release/cloudflare/latest.json`。
-- **Cloudflare Pages Git 自动构建模式**：在 Pages 构建环境变量 `CF_PAGES=1` 下，稳定输出至 `release/cloudflare/site`。
+- **本地手动上传模式**：输出至 `release/cloudflare/<version>/`，并将本次版本目录、发布文件列表、排除列表、文件数与字节数写入 `release/cloudflare/latest.json`。
+- **Cloudflare Pages Git 自动构建模式**：在 Pages 构建环境变量 `CF_PAGES=1` 下，先清理旧产物再稳定输出至 `release/cloudflare/site`（支持连续重复构建）。
 - **字体资源**：统一使用仓库随附的 `public/fonts/misans-webfont-4.3.1/`，不依赖任何外部受限字体包。
 - **平台限额校验**：打包时自动检查单文件不超过 `25 MiB`、总文件数不超过 Cloudflare 免费计划上限（`20,000` 个）。
 
@@ -19,7 +19,7 @@ npm run build:cloudflare
 
 发行包自动生成 `_headers` 与 `404.html`：
 
-- `/fonts/misans-webfont-4.3.1/*` 与带内容哈希的 GLB 模型（`assets/archive-cassette.<16位十六进制>.glb`）配置为 `public, max-age=31536000, immutable`。
+- `/fonts/misans-webfont-4.3.1/*`、带内容哈希的 GLB 模型（`assets/archive-cassette.<16位十六进制>.glb`）与带内容哈希的 Vite JS/CSS 分包（`assets/*-<8位哈希>.(js|css)`）配置为 `public, max-age=31536000, immutable`。
 - `/`、`/index.html`、`/update*`、`/sw.js` 配置为 `no-cache, no-store, must-revalidate`。
 - `/manifest.webmanifest` 与 `/pwa-build.json` 配置为 `no-cache, must-revalidate`。
 - `404.html` 防止缺失的模型或静态资源误回落为首页 HTML。
