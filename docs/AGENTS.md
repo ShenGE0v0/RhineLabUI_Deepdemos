@@ -47,7 +47,7 @@
 - **防御性存储与解析**：读写 `localStorage` 必须使用项目现有的容错封装（禁止裸调 `getItem`/`setItem` 或裸 `JSON.parse` 崩溃）；存储配额超限或隐私模式写入失败时应降级为内存态并提示用户。
 - **着色器与贴图兼容**：
   - Windows Chrome ANGLE（D3D11）下，GLSL 中对变量做分数次幂 `pow(x, y)` 时必须先做 `x > 0.0001`（或 `max(x, 0.0001)`）防护，避免 NaN 黑块。
-  - glTF UV 原点在左上角，`GLTFLoader` 加载的贴图默认为 `flipY = false`；运行时手动创建的 `THREE.CanvasTexture` 贴图必须显式设置 `flipY = false`。
+  - glTF UV 原点在左上角，`GLTFLoader` 加载的贴图默认为 `flipY = false`；贴到 glTF 网格 UV 的手动 `THREE.CanvasTexture` 需保持 `flipY = false`，`PlaneGeometry` 详情表面贴图统一复用 [scene-detail-meshes.ts](../src/scene-detail-meshes.ts) 的 `createDetailSurfaceTexture()`（`flipY = false` 配 `repeat.y = -1` / `offset.y = 1`），`scene.ts` 现有卡面/徽章画布贴图保持默认 `flipY = true`。
   - 使用 `normalizeArchiveScene()` 在运行时对 Blender 导出的卡匣几何做 X 轴归中与 Y 轴落零，不依赖修改 GLB 坐标原点。
 
 ### 调试与截图规范
