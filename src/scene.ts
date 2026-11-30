@@ -47,6 +47,12 @@ import {
   type ArchiveRecord,
 } from "./data";
 import {
+  COVER_CANVAS_H,
+  COVER_CANVAS_W,
+  COVER_H,
+  COVER_LOCAL_X,
+  COVER_LOCAL_Y,
+  COVER_W,
   PULLOUT_CANVAS_H,
   PULLOUT_CANVAS_W,
   PULLOUT_CARD_H,
@@ -64,6 +70,7 @@ import {
   drawIndustrialDieCutSticker,
   drawPulloutDetailCard,
   drawStandaloneDetailToggle,
+  hitTestCoverFace,
   hitTestDetailFace,
   hitTestPulloutCard,
   hitTestStickerFace,
@@ -219,6 +226,8 @@ import {
   type OverviewUnderlightContext,
 } from "./scene-underlight-shaders";
 import {
+  COVER_LIT_COLOR,
+  COVER_LIT_EMISSIVE,
   DETAIL_TOGGLE_HOVER_COLOR,
   DETAIL_TOGGLE_INK_COLOR,
   HOVER_STICKER_LIT_COLOR,
@@ -227,10 +236,13 @@ import {
   HOVER_STICKER_SHADED_COLOR,
   HOVER_STICKER_SHADED_EMISSIVE,
   MAX_HOVER_STICKER_CACHE,
+  MAX_OVERVIEW_COVER_CACHE,
+  OVERVIEW_COVER_SCALE,
   STICKER_CORNERS,
   STICKER_HOVER_PEEL,
   STICKER_PLATE_LIFT,
   STICKER_REST_CORNER,
+  buildDetailCoverMesh,
   buildDetailStickerMesh,
   buildDetailToggleMesh,
   buildHoverStickerMesh,
@@ -265,6 +277,7 @@ import {
   OVERVIEW_HEADER_SCALE,
   OVERVIEW_SETTLE_SCALE,
   paintCassetteLabel,
+  paintCoverStickerCanvas,
   paintFullBadgeCanvas,
   paintOverviewHeading,
 } from "./scene-card-painting";
@@ -342,6 +355,18 @@ export class ArchiveScene {
       this.selectedCell.row - INTRO_BAR_START_OFFSET,
     );
     this.slotUnderlights.setIntroGain(0);
+    // If a cover finished decoding before intro starts (e.g. while waiting on
+    // the startup button), sync the overview cover once before freezing intro
+    // redraws so the rising card never displays a blank cover plate.
+    if (
+      this.loaded &&
+      !this.warmingUp &&
+      (this.detailCoverBoundIndex !== this.selectedIndex ||
+        this.overviewCoverCache.get(this.selectedIndex)?.stale ||
+        this.pendingOverviewBadgeRefresh)
+    ) {
+      this.bindOverviewCover(this.selectedIndex);
+    }
     this.intro = { elapsed: 0, fullLiftUnlocked: false, started: false };
     this.pendingOverviewBadgeRefresh = false;
     this.cameraInitialized = false;
@@ -368,9 +393,13 @@ export class ArchiveScene {
     if (this.pendingOverviewBadgeRefresh) {
       this.pendingOverviewBadgeRefresh = false;
       if (!skipBadgeRefresh) {
-        if (this.isDetailBadgeActive())
+        if (this.isDetailBadgeActive()) {
           this.drawFullOverviewBadge(this.selectedIndex);
-        else this.bindOverviewFullBadge(this.selectedIndex);
+          this.drawFullDetailCover(this.selectedIndex);
+        } else {
+          this.bindOverviewFullBadge(this.selectedIndex);
+          this.bindOverviewCover(this.selectedIndex);
+        }
       }
     }
     this.renderState.invalidate();
@@ -567,6 +596,29 @@ export class ArchiveScene {
     this.detailStickerFrontMat = undefined;
     this.detailStickerBackMat = undefined;
     this.detailStickerShadowMat = undefined;
+    for (const entry of this.overviewCoverCache.values()) {
+      if (entry.texture !== this.detailCoverFrontMat?.map) {
+        entry.texture.dispose();
+      }
+    }
+    this.overviewCoverCache.clear();
+    if (
+      this.detailCoverTexture &&
+      this.detailCoverTexture !== this.detailCoverFrontMat?.map
+    ) {
+      this.detailCoverTexture.dispose();
+    }
+    this.detailCoverTexture = undefined;
+    this.detailCoverBackTexture = undefined;
+    this.detailCoverShadowTexture = undefined;
+    this.detailCoverGroup = undefined;
+    this.detailCoverFrontMat = undefined;
+    this.detailCoverBackMat = undefined;
+    this.detailCoverShadowMat = undefined;
+    this.detailCoverBoundIndex = -1;
+    this.detailCoverFullIndex = -1;
+    this.detailCoverFullDirty = true;
+    this.detailCoverDirty = true;
     for (const entry of this.hoverStickerCache.values()) {
       if (entry.texture !== this.hoverStickerFrontMat?.map) entry.texture.dispose();
     }
@@ -1190,6 +1242,27 @@ export class ArchiveScene {
   private detailStickerFrontMat?: THREE.MeshPhysicalMaterial;
   private detailStickerBackMat?: THREE.MeshPhysicalMaterial;
   private detailStickerShadowMat?: THREE.MeshBasicMaterial;
+  private detailCoverGroup?: THREE.Group;
+  private detailCoverCanvas = document.createElement("canvas");
+  private detailCoverTexture?: THREE.CanvasTexture;
+  private detailCoverBackTexture?: THREE.CanvasTexture;
+  private detailCoverShadowTexture?: THREE.CanvasTexture;
+  private detailCoverFrontMat?: THREE.MeshPhysicalMaterial;
+  private detailCoverBackMat?: THREE.MeshPhysicalMaterial;
+  private detailCoverShadowMat?: THREE.MeshBasicMaterial;
+  private detailCoverFullIndex = -1;
+  private detailCoverFullDirty = true;
+  private detailCoverDirty = true;
+  private detailCoverBoundIndex = -1;
+  private overviewCoverCache = new Map<
+    number,
+    {
+      canvas: HTMLCanvasElement;
+      texture: THREE.CanvasTexture;
+      hasPhoto: boolean;
+      stale: boolean;
+    }
+  >();
   private hoverStickerGroup?: THREE.Group;
   private hoverStickerFrontMat?: THREE.MeshPhysicalMaterial;
   private hoverStickerShadowMat?: THREE.MeshBasicMaterial;
@@ -1602,6 +1675,7 @@ export class ArchiveScene {
     this.modelBounds.setFromObject(this.model);
     this.initPulloutCardMesh();
     this.initDetailStickerMesh();
+    this.initDetailCoverMesh();
     this.initHoverStickerMesh();
     this.initDetailToggleMesh();
     this.scene.add(this.model);
@@ -1609,6 +1683,7 @@ export class ArchiveScene {
     await this.prewarmOutgoingPrograms();
     this.loaded = true;
     this.redrawDetailSticker();
+    this.flushDetailCover();
   }
 
   private initPulloutCardMesh() {
@@ -1645,6 +1720,196 @@ export class ArchiveScene {
     }
     this.applyStickerPeel(this.detailStickerPeelScratch);
     this.scene.add(built.group);
+  }
+  private initDetailCoverMesh() {
+    if (this.detailCoverGroup) return;
+    const built = buildDetailCoverMesh(
+      this.detailCoverCanvas,
+      this.renderer.capabilities.getMaxAnisotropy(),
+    );
+    this.detailCoverTexture = built.coverTex;
+    this.detailCoverBackTexture = built.backTex;
+    this.detailCoverShadowTexture = built.shadowTex;
+    this.detailCoverFrontMat = built.frontMat;
+    this.detailCoverBackMat = built.backMat;
+    this.detailCoverShadowMat = built.shadowMat;
+    this.detailCoverGroup = built.group;
+    this.scene.add(built.group);
+  }
+  private bindCoverFrontTexture(texture: THREE.CanvasTexture) {
+    if (!this.detailCoverFrontMat) return;
+    const changed = this.detailCoverFrontMat.map !== texture;
+    this.detailCoverFrontMat.map = texture;
+    this.detailCoverFrontMat.emissiveMap = texture;
+    if (changed) this.detailCoverFrontMat.needsUpdate = true;
+  }
+  private invalidateOverviewCoverCache(index: number) {
+    const cached = this.overviewCoverCache.get(index);
+    if (cached) {
+      if (this.detailCoverFrontMat?.map === cached.texture) {
+        // Keep the currently bound cover visible as a fallback until the next
+        // permitted redraw (e.g. after intro finishes) overwrites it in place.
+        cached.stale = true;
+      } else {
+        cached.texture.dispose();
+        this.overviewCoverCache.delete(index);
+      }
+    }
+    if (index === this.detailCoverFullIndex) {
+      this.detailCoverFullDirty = true;
+    }
+  }
+  private drawFullDetailCover(index: number) {
+    if (!this.detailCoverTexture || !this.loaded) return;
+    const record = this.data.records[index];
+    const cover = this.data.resolveRecordCover(record, index);
+    if (cover && !this.cardPhotoSrc.has(index)) {
+      this.loadCardPhoto(cover, index, false);
+    }
+    const painted = paintCoverStickerCanvas({
+      canvas: this.detailCoverCanvas,
+      record,
+      scale: 1,
+      photo: this.cardPhotos.get(index),
+      overrideStats: this.cardStatsOverrides.get(index),
+      surfaceState: this.currentDetailSurfaceState(this.isDetailBadgeActive()),
+    });
+    if (!painted) return;
+    this.lastShowcaseStatRects = painted.statRects;
+    this.detailCoverTexture.needsUpdate = true;
+    this.bindCoverFrontTexture(this.detailCoverTexture);
+    this.detailCoverFullIndex = index;
+    this.detailCoverFullDirty = false;
+    this.detailCoverBoundIndex = index;
+    this.detailCoverDirty = false;
+    this.renderState.invalidate();
+  }
+  private ensureFullDetailCover(index: number) {
+    if (
+      this.detailCoverFullIndex === index &&
+      !this.detailCoverFullDirty &&
+      this.detailCoverTexture
+    ) {
+      this.bindCoverFrontTexture(this.detailCoverTexture);
+      this.detailCoverBoundIndex = index;
+      this.detailCoverDirty = false;
+      return;
+    }
+    this.drawFullDetailCover(index);
+  }
+  private bindOverviewCover(index: number) {
+    if (!this.detailCoverTexture || !this.loaded) return;
+    const record = this.data.records[index];
+    const cover = this.data.resolveRecordCover(record, index);
+    if (cover && !this.cardPhotoSrc.has(index)) {
+      this.loadCardPhoto(cover, index, false);
+    }
+    const photo = this.cardPhotos.get(index);
+    const hasPhoto = Boolean(photo?.naturalWidth && photo.naturalHeight);
+    let entry = this.overviewCoverCache.get(index);
+    if (entry && !entry.stale && entry.hasPhoto === hasPhoto) {
+      this.overviewCoverCache.delete(index);
+      this.overviewCoverCache.set(index, entry);
+      this.bindCoverFrontTexture(entry.texture);
+      this.detailCoverBoundIndex = index;
+      this.detailCoverDirty = false;
+      this.renderState.invalidate();
+      return;
+    }
+    if (!entry) {
+      if (this.overviewCoverCache.size >= MAX_OVERVIEW_COVER_CACHE) {
+        const oldestKey = this.overviewCoverCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          const oldest = this.overviewCoverCache.get(oldestKey);
+          this.overviewCoverCache.delete(oldestKey);
+          if (oldest) {
+            if (this.detailCoverFrontMat?.map === oldest.texture) {
+              this.bindCoverFrontTexture(this.detailCoverTexture);
+              this.detailCoverBoundIndex = -1;
+            }
+            entry = oldest;
+          }
+        }
+      }
+      if (!entry) {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(COVER_CANVAS_W * OVERVIEW_COVER_SCALE);
+        canvas.height = Math.round(COVER_CANVAS_H * OVERVIEW_COVER_SCALE);
+        const texture = createDetailSurfaceTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.anisotropy = this.badgeAnisotropy();
+        entry = { canvas, texture, hasPhoto: false, stale: false };
+      }
+    } else {
+      this.overviewCoverCache.delete(index);
+    }
+    const painted = paintCoverStickerCanvas({
+      canvas: entry.canvas,
+      record,
+      scale: OVERVIEW_COVER_SCALE,
+      photo,
+      overrideStats: this.cardStatsOverrides.get(index),
+      surfaceState: this.currentDetailSurfaceState(false),
+    });
+    if (!painted) {
+      if (this.detailCoverFrontMat?.map === entry.texture) {
+        this.bindCoverFrontTexture(this.detailCoverTexture);
+        this.detailCoverBoundIndex = -1;
+      }
+      entry.texture.dispose();
+      return;
+    }
+    entry.hasPhoto = hasPhoto;
+    entry.stale = false;
+    entry.texture.needsUpdate = true;
+    this.overviewCoverCache.set(index, entry);
+    this.bindCoverFrontTexture(entry.texture);
+    this.detailCoverBoundIndex = index;
+    this.detailCoverDirty = false;
+    this.renderState.invalidate();
+  }
+  private flushDetailCover() {
+    if (
+      !this.loaded ||
+      this.intro ||
+      (this.rearrange && this.rearrange.swapStage < 3) ||
+      !this.detailCoverTexture ||
+      !this.detailCoverFrontMat
+    ) {
+      return;
+    }
+    if (this.isDetailBadgeActive()) {
+      if (
+        !this.detailCoverDirty &&
+        !this.detailCoverFullDirty &&
+        this.detailCoverFullIndex === this.selectedIndex &&
+        this.detailCoverFrontMat.map === this.detailCoverTexture
+      ) {
+        return;
+      }
+      this.ensureFullDetailCover(this.selectedIndex);
+      return;
+    }
+    const photo = this.cardPhotos.get(this.selectedIndex);
+    const hasPhoto = Boolean(photo?.naturalWidth && photo.naturalHeight);
+    const cached = this.overviewCoverCache.get(this.selectedIndex);
+    if (cached && !cached.stale && cached.hasPhoto === hasPhoto) {
+      if (
+        this.detailCoverBoundIndex !== this.selectedIndex ||
+        this.detailCoverFrontMat.map !== cached.texture ||
+        this.detailCoverDirty
+      ) {
+        this.bindOverviewCover(this.selectedIndex);
+      }
+      return;
+    }
+    if (
+      !this.holdingArchive &&
+      !this.archiveMomentum &&
+      this.clock >= this.overviewBadgeFullAfter
+    ) {
+      this.bindOverviewCover(this.selectedIndex);
+    }
   }
   private initHoverStickerMesh() {
     if (this.hoverStickerGroup || !this.detailStickerShadowTexture) return;
@@ -1882,7 +2147,7 @@ export class ArchiveScene {
         );
       }
       if (isFaceStatHotspot(prev) || isFaceStatHotspot(next)) {
-        this.drawFullOverviewBadge(this.selectedIndex);
+        this.drawFullDetailCover(this.selectedIndex);
       }
       if (this.detailDrawerOpen || this.detailDrawer.value > 0.01) {
         this.redrawPulloutCard();
@@ -2056,6 +2321,37 @@ export class ArchiveScene {
       }
     }
 
+    if (this.detailCoverGroup && this.detailCoverGroup.visible) {
+      this.detailCoverGroup.updateMatrixWorld(true);
+      if (
+        Math.abs(this.detailCoverGroup.matrixWorld.determinant()) >= 1e-12
+      ) {
+        this.pickInvMatrix.copy(this.detailCoverGroup.matrixWorld).invert();
+        this.pickLocalRay
+          .copy(this.raycaster.ray)
+          .applyMatrix4(this.pickInvMatrix);
+        this.detailPickPlane.set(new THREE.Vector3(0, 0, 1), 0);
+        if (
+          this.pickLocalRay.direction.z < -0.15 &&
+          this.pickLocalRay.intersectPlane(
+            this.detailPickPlane,
+            this.detailPickPoint,
+          ) &&
+          Math.abs(this.detailPickPoint.x) <= COVER_W / 2 &&
+          Math.abs(this.detailPickPoint.y) <= COVER_H / 2
+        ) {
+          const cx =
+            ((this.detailPickPoint.x + COVER_W / 2) / COVER_W) *
+            COVER_CANVAS_W;
+          const cy =
+            ((COVER_H / 2 - this.detailPickPoint.y) / COVER_H) *
+            COVER_CANVAS_H;
+          const coverHit = hitTestCoverFace(cx, cy, this.lastShowcaseStatRects);
+          if (coverHit) return coverHit;
+        }
+      }
+    }
+
     this.model.updateMatrixWorld(true);
     if (Math.abs(this.model.matrixWorld.determinant()) < 1e-12) return null;
     this.pickInvMatrix.copy(this.model.matrixWorld).invert();
@@ -2195,6 +2491,9 @@ export class ArchiveScene {
     this.targetReveal = 1;
     this.targetDetail = mode === "detail" ? 1 : 0;
     this.redrawDetailSticker();
+    if (mode === "detail") {
+      this.drawFullDetailCover(this.selectedIndex);
+    }
     this.dragging = false;
     this.detailHoverRefreshPending = false;
     if (mode !== "detail") {
@@ -2311,6 +2610,9 @@ export class ArchiveScene {
       this.detailStickerTexture,
       this.detailStickerBackTexture,
       this.detailStickerShadowTexture,
+      this.detailCoverTexture,
+      this.detailCoverBackTexture,
+      this.detailCoverShadowTexture,
       this.detailToggleInTexture,
       this.detailToggleOutTexture,
     ]) {
@@ -2322,6 +2624,7 @@ export class ArchiveScene {
     for (const cache of [
       this.overviewHeaderCache,
       this.overviewFullCache,
+      this.overviewCoverCache,
       this.hoverBadgeCache,
       this.hoverStickerCache,
     ]) {
@@ -2509,15 +2812,20 @@ export class ArchiveScene {
     if (index !== this.overviewBadgeFullIndex) {
       this.overviewBadgeFullDirty = true;
     }
+    if (index !== this.detailCoverFullIndex) {
+      this.detailCoverFullDirty = true;
+    }
     if (indexChanged) {
       this.setDetailCardOpen(false);
       this.detailCardScrollY = 0;
       this.detailHoveredHotspot = null;
       this.overviewBadgeFullAfter = this.clock + OVERVIEW_BADGE_SETTLE_SECONDS;
+      this.detailCoverDirty = true;
     }
     if (this.isDetailBadgeActive()) {
       this.ensureFullOverviewBadge(index);
       this.overviewBadgeDirty = false;
+      this.ensureFullDetailCover(index);
     } else {
       this.overviewBadgeDirty = true;
     }
@@ -2541,6 +2849,10 @@ export class ArchiveScene {
     this.overviewBadgeFullDirty = true;
     this.overviewBadgeFullAfter = 0;
     this.overviewBadgeDirty = false;
+    this.detailCoverFullIndex = -1;
+    this.detailCoverFullDirty = true;
+    this.detailCoverDirty = true;
+    this.detailCoverBoundIndex = -1;
     this.pendingOverviewBadgeRefresh = false;
     this.hoverBadgeInstance.value = -1;
     this.hoverBadgeIndex = -1;
@@ -2582,11 +2894,26 @@ export class ArchiveScene {
       entry.texture.dispose();
     }
     this.hoverStickerCache.clear();
+    if (this.detailCoverFrontMat) {
+      this.detailCoverFrontMat.map = this.detailCoverTexture ?? null;
+      this.detailCoverFrontMat.emissiveMap = this.detailCoverTexture ?? null;
+      this.detailCoverFrontMat.needsUpdate = true;
+    }
+    for (const entry of this.overviewCoverCache.values()) {
+      entry.texture.dispose();
+    }
+    this.overviewCoverCache.clear();
+    this.detailCoverBoundIndex = -1;
   }
   private bindReloadSelectedBadge(target: number) {
     if (!this.loaded) return;
-    if (this.isDetailBadgeActive()) this.ensureFullOverviewBadge(target);
-    else this.bindOverviewFullBadge(target);
+    if (this.isDetailBadgeActive()) {
+      this.ensureFullOverviewBadge(target);
+      this.ensureFullDetailCover(target);
+    } else {
+      this.bindOverviewFullBadge(target);
+      this.bindOverviewCover(target);
+    }
     this.overviewBadgeDirty = false;
     this.redrawDetailSticker();
   }
@@ -2830,6 +3157,7 @@ export class ArchiveScene {
     }
 
     if (this.detailStickerGroup) this.detailStickerGroup.visible = false;
+    if (this.detailCoverGroup) this.detailCoverGroup.visible = false;
     this.flushReloadCachesAndBindSelected(target);
     this.slotUnderlights.setIntroGain(1);
 
@@ -2883,6 +3211,7 @@ export class ArchiveScene {
       this.overviewHeaderCache.delete(index);
     }
     this.invalidateOverviewFullCache(index);
+    this.invalidateOverviewCoverCache(index);
     if (options.coverChanged) {
       this.cardPhotoTokens.set(index, ++this.cardPhotoSeq);
       this.cardPhotoSrc.delete(index);
@@ -2916,8 +3245,12 @@ export class ArchiveScene {
     }
     if (index === this.selectedIndex && this.loaded) {
       this.overviewBadgeDirty = true;
+      this.detailCoverDirty = true;
       if (this.intro) this.pendingOverviewBadgeRefresh = true;
-      else this.flushOverviewBadge();
+      else {
+        this.flushOverviewBadge();
+        this.flushDetailCover();
+      }
       this.redrawDetailSticker();
       if (
         this.isDetailBadgeActive() &&
@@ -3006,6 +3339,9 @@ export class ArchiveScene {
     if (index === this.overviewBadgeFullIndex) {
       this.overviewBadgeFullDirty = true;
     }
+    if (index === this.detailCoverFullIndex) {
+      this.detailCoverFullDirty = true;
+    }
     if (index !== this.selectedIndex) return;
     if (this.intro || (this.rearrange && this.rearrange.swapStage < 3)) {
       this.pendingOverviewBadgeRefresh = true;
@@ -3013,12 +3349,16 @@ export class ArchiveScene {
     }
     if (this.isDetailBadgeActive()) {
       this.drawFullOverviewBadge(index);
+      this.drawFullDetailCover(index);
       this.overviewBadgeDirty = false;
       this.renderState.invalidate();
     } else if (forceFull || this.clock >= this.overviewBadgeFullAfter) {
       this.bindOverviewFullBadge(index);
+      this.bindOverviewCover(index);
       this.overviewBadgeDirty = false;
       this.renderState.invalidate();
+    } else {
+      this.detailCoverDirty = true;
     }
   }
   private loadCardPhoto(
@@ -3038,6 +3378,7 @@ export class ArchiveScene {
       this.cardPhotoSrc.set(target, "");
       this.cardPhotos.delete(target);
       this.invalidateOverviewFullCache(target);
+      this.invalidateOverviewCoverCache(target);
       if (refreshBadge) this.refreshSelectedBadge(target, true);
       return;
     }
@@ -3060,6 +3401,7 @@ export class ArchiveScene {
           }
           this.cardPhotos.set(target, img);
           this.invalidateOverviewFullCache(target);
+          this.invalidateOverviewCoverCache(target);
           this.refreshSelectedBadge(target, refreshBadge);
         });
     };
@@ -3071,6 +3413,7 @@ export class ArchiveScene {
     img.src = resolved;
     if (refreshBadge) {
       this.invalidateOverviewFullCache(target);
+      this.invalidateOverviewCoverCache(target);
       this.refreshSelectedBadge(target, true);
     }
   }
@@ -3115,6 +3458,7 @@ export class ArchiveScene {
       });
     }
     this.invalidateOverviewFullCache(target);
+    this.invalidateOverviewCoverCache(target);
     this.refreshSelectedBadge(target, true);
   }
 
@@ -3462,15 +3806,10 @@ export class ArchiveScene {
       canvas,
       record,
       scale,
-      photo: this.cardPhotos.get(index),
-      overrideStats: this.cardStatsOverrides.get(index),
       surfaceState: this.currentDetailSurfaceState(interactive),
       getProviderLogo: (model) => this.getModelProviderLogo(model),
     });
     if (!painted) return null;
-    if (scale === OVERVIEW_BADGE_SCALE) {
-      this.lastShowcaseStatRects = painted.statRects;
-    }
     return painted.headingEdgeNormalized;
   }
 
@@ -3883,6 +4222,7 @@ export class ArchiveScene {
     this.pulseClock += dt;
     this.flushHover();
     this.flushOverviewBadge();
+    this.flushDetailCover();
     this.slotUnderlights.update(dt, !this.motion.selectionTransition);
     if (this.introRelease) {
       this.introRelease.age += dt;
@@ -3928,6 +4268,7 @@ export class ArchiveScene {
             this.hoverBadgeFallback ?? this.overviewBadgeTexture;
           this.overviewBadgeHeightFraction.value = 1;
           if (this.detailStickerGroup) this.detailStickerGroup.visible = false;
+          if (this.detailCoverGroup) this.detailCoverGroup.visible = false;
         }
         if (this.rearrange.elapsed >= REARRANGE_SWAP_START) {
           this.rearrange.swapped = true;
@@ -4641,6 +4982,71 @@ export class ArchiveScene {
             shadowOpacity *
             liftAlpha *
             THREE.MathUtils.lerp(0.55, 1, stickerLight);
+        }
+      }
+    }
+    if (this.detailCoverGroup) {
+      const coverMatchesSlot =
+        this.rearrange && !this.rearrange.swapped
+          ? !this.rearrange.badgeCleared && this.detailCoverBoundIndex >= 0
+          : this.detailCoverBoundIndex === this.selectedIndex;
+      const showCover =
+        this.loaded &&
+        this.reveal > 0.5 &&
+        (this.targetDetail > 0 || this.lift.value > 0.12) &&
+        coverMatchesSlot;
+      if (!showCover) {
+        this.detailCoverGroup.visible = false;
+      } else {
+        this.model.updateMatrixWorld();
+        this.detailCoverGroup.visible = true;
+        this.detailCoverGroup.position
+          .set(COVER_LOCAL_X, COVER_LOCAL_Y, this.glassFrontZ + STICKER_PLATE_LIFT)
+          .applyMatrix4(this.model.matrixWorld);
+        this.detailCoverGroup.quaternion.copy(this.model.quaternion);
+        const slotLight = THREE.MathUtils.clamp(
+          selectedDirectLight * this.overviewSlotLightGain.value,
+          0,
+          1,
+        );
+        const coverLight = THREE.MathUtils.clamp(
+          Math.max(detail, slotLight),
+          0,
+          1,
+        );
+        const liftAlpha =
+          this.targetDetail > 0 || detail > 0.05
+            ? 1
+            : THREE.MathUtils.smoothstep(
+                this.lift.value,
+                0.12,
+                OVERVIEW_LIFT * 0.72,
+              );
+        if (this.detailCoverFrontMat) {
+          this.detailCoverFrontMat.color
+            .copy(HOVER_STICKER_SHADED_COLOR)
+            .lerp(COVER_LIT_COLOR, coverLight);
+          this.detailCoverFrontMat.emissive
+            .copy(HOVER_STICKER_SHADED_EMISSIVE)
+            .lerp(COVER_LIT_EMISSIVE, coverLight);
+          this.detailCoverFrontMat.emissiveIntensity = THREE.MathUtils.lerp(
+            0.1,
+            0.48,
+            coverLight,
+          );
+          this.detailCoverFrontMat.opacity = liftAlpha;
+        }
+        if (this.detailCoverBackMat) {
+          this.detailCoverBackMat.emissiveIntensity = THREE.MathUtils.lerp(
+            0.1,
+            0.48,
+            coverLight,
+          );
+          this.detailCoverBackMat.opacity = liftAlpha;
+        }
+        if (this.detailCoverShadowMat) {
+          this.detailCoverShadowMat.opacity =
+            0.84 * liftAlpha * THREE.MathUtils.lerp(0.55, 1, coverLight);
         }
       }
     }

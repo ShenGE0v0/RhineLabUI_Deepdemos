@@ -52,9 +52,11 @@ try {
         CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
           if (
             (this.canvas.width === 2048 && this.canvas.height === 1485) ||
-            (this.canvas.width === 1024 && this.canvas.height === 743)
+            (this.canvas.width === 1024 && this.canvas.height === 743) ||
+            (this.canvas.width === 1952 && this.canvas.height === 1032) ||
+            (this.canvas.width === 976 && this.canvas.height === 516)
           ) {
-            window.__badgeDraws.push(image.src);
+            if (image?.src) window.__badgeDraws.push(image.src);
           }
           return drawImage.call(this, image, ...args);
         };

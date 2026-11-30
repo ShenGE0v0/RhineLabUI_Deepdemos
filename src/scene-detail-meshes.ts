@@ -1,5 +1,11 @@
 import * as THREE from "three";
 import {
+  COVER_CANVAS_H,
+  COVER_CANVAS_W,
+  COVER_H,
+  COVER_SHADOW_H,
+  COVER_SHADOW_W,
+  COVER_W,
   PULLOUT_CANVAS_H,
   PULLOUT_CANVAS_W,
   PULLOUT_CARD_H,
@@ -14,6 +20,8 @@ import {
   TOGGLE_CANVAS_W,
   TOGGLE_PLANE_H,
   TOGGLE_PLANE_W,
+  drawCoverBackMask,
+  drawCoverContactShadow,
   drawStickerBackMask,
   drawStickerContactShadow,
 } from "./detail-card-surface";
@@ -42,6 +50,10 @@ export const HOVER_STICKER_SHADED_COLOR = new THREE.Color("#a89179");
 export const HOVER_STICKER_LIT_COLOR = new THREE.Color("#ebe7df");
 export const HOVER_STICKER_SHADED_EMISSIVE = new THREE.Color("#7f664d");
 export const HOVER_STICKER_LIT_EMISSIVE = new THREE.Color("#f7f4ec");
+export const COVER_LIT_COLOR = new THREE.Color("#f2efe9");
+export const COVER_LIT_EMISSIVE = new THREE.Color("#faf7f2");
+export const OVERVIEW_COVER_SCALE = 0.5;
+export const MAX_OVERVIEW_COVER_CACHE = 12;
 export const DETAIL_TOGGLE_INK_COLOR = new THREE.Color("#4c4338");
 export const DETAIL_TOGGLE_HOVER_COLOR = new THREE.Color("#221d17");
 
@@ -373,6 +385,109 @@ void main() {`,
     shadowTex,
     stickerGeom,
     basePos,
+    frontMat,
+    backMat,
+    shadowMat,
+  };
+}
+
+/**
+ * Builds the flat 3D die-cut showcase photo print attached to the frosted glass
+ * outer plane at the same physical offset as `DetailDieCutSticker`, with soft
+ * contact shadow, matte paper backing, and matte photo-paper physical finish.
+ */
+export function buildDetailCoverMesh(
+  canvas: HTMLCanvasElement,
+  anisotropy: number,
+) {
+  canvas.width = COVER_CANVAS_W;
+  canvas.height = COVER_CANVAS_H;
+  const coverTex = createDetailSurfaceTexture(canvas);
+  coverTex.colorSpace = THREE.SRGBColorSpace;
+  coverTex.anisotropy = anisotropy;
+
+  const backCanvas = document.createElement("canvas");
+  drawCoverBackMask(backCanvas);
+  const backTex = createDetailSurfaceTexture(backCanvas);
+  backTex.colorSpace = THREE.SRGBColorSpace;
+  backTex.anisotropy = anisotropy;
+
+  const shadowCanvas = document.createElement("canvas");
+  drawCoverContactShadow(shadowCanvas);
+  const shadowTex = createDetailSurfaceTexture(shadowCanvas);
+  shadowTex.colorSpace = THREE.SRGBColorSpace;
+  shadowTex.anisotropy = anisotropy;
+
+  const group = new THREE.Group();
+  group.name = "DetailCoverSticker";
+  group.visible = false;
+
+  const shadowGeom = new THREE.PlaneGeometry(COVER_SHADOW_W, COVER_SHADOW_H);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: shadowTex,
+    color: 0xffffff,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    opacity: 0.78,
+    fog: true,
+  });
+  const shadowMesh = new THREE.Mesh(shadowGeom, shadowMat);
+  shadowMesh.position.z = STICKER_CONTACT_SHADOW_LOCAL_Z;
+  shadowMesh.renderOrder = 2;
+  shadowMesh.castShadow = false;
+  shadowMesh.receiveShadow = false;
+
+  const coverGeom = new THREE.PlaneGeometry(COVER_W, COVER_H);
+  const frontMat = new THREE.MeshPhysicalMaterial({
+    color: COVER_LIT_COLOR.clone(),
+    map: coverTex,
+    emissive: COVER_LIT_EMISSIVE.clone(),
+    emissiveMap: coverTex,
+    emissiveIntensity: 0.48,
+    roughness: 0.78,
+    metalness: 0,
+    clearcoat: 0.08,
+    clearcoatRoughness: 0.44,
+    transmission: 0,
+    thickness: 0,
+    transparent: true,
+    alphaTest: 0,
+    depthWrite: false,
+    side: THREE.FrontSide,
+  });
+  const frontMesh = new THREE.Mesh(coverGeom, frontMat);
+  frontMesh.renderOrder = 4;
+  frontMesh.castShadow = false;
+  frontMesh.receiveShadow = false;
+
+  const backMat = new THREE.MeshPhysicalMaterial({
+    color: "#ebe6dc",
+    map: backTex,
+    emissive: "#f2ede3",
+    emissiveIntensity: 0.48,
+    roughness: 0.92,
+    metalness: 0,
+    clearcoat: 0,
+    clearcoatRoughness: 0,
+    transmission: 0,
+    thickness: 0,
+    transparent: true,
+    alphaTest: 0,
+    depthWrite: false,
+    side: THREE.BackSide,
+  });
+  const backMesh = new THREE.Mesh(coverGeom, backMat);
+  backMesh.renderOrder = 3;
+  backMesh.castShadow = false;
+  backMesh.receiveShadow = false;
+
+  group.add(shadowMesh, frontMesh, backMesh);
+  return {
+    group,
+    coverTex,
+    backTex,
+    shadowTex,
     frontMat,
     backMat,
     shadowMat,

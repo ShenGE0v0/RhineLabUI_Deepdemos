@@ -1,9 +1,17 @@
 import type { ArchiveCardStats, ArchiveRecord } from "./data";
 import {
+  COVER_CANVAS_H,
+  COVER_CANVAS_W,
+  COVER_DIE_CUT_INSET,
+  COVER_INNER_RADIUS,
+  COVER_OUTER_RADIUS,
+  COVER_PAD,
   FACE_COVER_RECT,
   FACE_NOTE_RECT,
   drawDetailToggleTrigger,
   drawFaceHoverAccents,
+  getPaperGrainCanvas,
+  roundedRectPath,
   type DetailSurfaceState,
   type RectBox,
   type ShowcaseStatRects,
@@ -345,17 +353,19 @@ export function paintOverviewHeading(
   return headingBottom;
 }
 
+/**
+ * Renders the top-left cassette heading onto the frosted glass badge plate.
+ * The lower showcase artwork is rendered on its own physical 3D die-cut paper
+ * print (`paintCoverStickerCanvas` + `DetailCoverSticker`).
+ */
 export function paintFullBadgeCanvas(params: {
   canvas: HTMLCanvasElement;
   record: ArchiveRecord | undefined;
   scale: number;
-  photo: HTMLImageElement | null | undefined;
-  overrideStats: ArchiveCardStats | undefined;
   surfaceState: DetailSurfaceState;
   getProviderLogo: (model: string) => HTMLImageElement | undefined;
-}): { headingEdgeNormalized: number; statRects: ShowcaseStatRects } | null {
-  const { canvas, record, scale, photo, overrideStats, surfaceState, getProviderLogo } =
-    params;
+}): { headingEdgeNormalized: number } | null {
+  const { canvas, record, scale, surfaceState, getProviderLogo } = params;
   const c = canvas.getContext("2d", { willReadFrequently: true });
   if (!c) return null;
   c.save();
@@ -363,47 +373,131 @@ export function paintFullBadgeCanvas(params: {
   c.clearRect(0, 0, OVERVIEW_BADGE_WIDTH, OVERVIEW_BADGE_HEIGHT);
   const headingBottom = paintOverviewHeading(c, record, true, getProviderLogo);
   const noteBottom = drawDetailToggleTrigger(c, surfaceState);
+  c.restore();
 
-  const px = 48;
-  const py = 386;
-  const pw = 1952;
-  const ph = 1032;
   const headingEdge = Math.min(
-    py - 2,
+    FACE_COVER_RECT.y - 2,
     Math.max(headingBottom + 20, noteBottom + 16),
   );
   const headingEdgeNormalized = 1 - headingEdge / OVERVIEW_BADGE_HEIGHT;
+  return { headingEdgeNormalized };
+}
+
+/**
+ * Renders the flat 3D die-cut archival photo print (Plan A: warm ivory
+ * die-cut paper border, subtle bevel catchlight, matte paper-tooth grain,
+ * crisp showcase photo or architectural grid fallback, in-frame stats, and
+ * borderless detail hover hints).
+ */
+export function paintCoverStickerCanvas(params: {
+  canvas: HTMLCanvasElement;
+  record: ArchiveRecord | undefined;
+  scale: number;
+  photo: HTMLImageElement | null | undefined;
+  overrideStats: ArchiveCardStats | undefined;
+  surfaceState: DetailSurfaceState;
+}): { statRects: ShowcaseStatRects } | null {
+  const { canvas, record, scale, photo, overrideStats, surfaceState } = params;
+  const c = canvas.getContext("2d", { willReadFrequently: true });
+  if (!c) return null;
+
+  const w = COVER_CANVAS_W;
+  const h = COVER_CANVAS_H;
+  const pad = COVER_PAD;
+  const innerX = pad;
+  const innerY = pad;
+  const innerW = w - pad * 2;
+  const innerH = h - pad * 2;
+  const innerRect: RectBox = { x: innerX, y: innerY, w: innerW, h: innerH };
   const hasPhoto = Boolean(photo?.naturalWidth && photo.naturalHeight);
+  const grain = getPaperGrainCanvas();
+  const grainPattern = grain ? c.createPattern(grain, "repeat") : null;
+
   c.save();
-  c.beginPath();
-  c.rect(px, py, pw, ph);
+  c.setTransform(scale, 0, 0, scale, 0, 0);
+
+  // Pre-fill entire canvas with warm ivory paper stock before masking so
+  // anti-aliased edges keep bright paper RGB with zero dark bilinear fringe.
+  c.fillStyle = "#fcfaf5";
+  c.fillRect(0, 0, w, h);
+
+  // Subtle paper tooth across the warm white die-cut border
+  if (grainPattern) {
+    c.save();
+    c.globalAlpha = 0.72;
+    c.fillStyle = grainPattern;
+    c.fillRect(0, 0, w, h);
+    c.restore();
+  }
+
+  // Die-cut outer hairline & inner bevel catchlight aligned to the sticker mask
+  const edge = COVER_DIE_CUT_INSET + 1;
+  roundedRectPath(
+    c,
+    edge,
+    edge,
+    w - edge * 2,
+    h - edge * 2,
+    COVER_OUTER_RADIUS - 1,
+  );
+  c.strokeStyle = "rgba(88, 76, 62, 0.28)";
+  c.lineWidth = 1.6;
+  c.stroke();
+
+  roundedRectPath(
+    c,
+    edge + 1.5,
+    edge + 1.5,
+    w - (edge + 1.5) * 2,
+    h - (edge + 1.5) * 2,
+    COVER_OUTER_RADIUS - 2.5,
+  );
+  c.strokeStyle = "rgba(255, 255, 255, 0.90)";
+  c.lineWidth = 1.25;
+  c.stroke();
+
+  // Inner printed photo well clipped to rounded corners
+  c.save();
+  roundedRectPath(c, innerX, innerY, innerW, innerH, COVER_INNER_RADIUS);
   c.clip();
   if (photo && hasPhoto) {
-    const fitScale = Math.max(pw / photo.naturalWidth, ph / photo.naturalHeight);
+    const fitScale = Math.max(
+      innerW / photo.naturalWidth,
+      innerH / photo.naturalHeight,
+    );
     const dw = photo.naturalWidth * fitScale;
     const dh = photo.naturalHeight * fitScale;
     c.imageSmoothingEnabled = true;
     c.imageSmoothingQuality = "high";
-    c.drawImage(photo, px + (pw - dw) / 2, py + (ph - dh) / 2, dw, dh);
+    c.drawImage(
+      photo,
+      innerX + (innerW - dw) / 2,
+      innerY + (innerH - dh) / 2,
+      dw,
+      dh,
+    );
+    // Warm matte photo-paper ink absorption wash (very subtle, keeps crisp color)
+    c.fillStyle = "rgba(244, 236, 222, 0.045)";
+    c.fillRect(innerX, innerY, innerW, innerH);
   } else {
-    const grad = c.createLinearGradient(px, py, px, py + ph);
-    grad.addColorStop(0, "#f5f1e9");
-    grad.addColorStop(1, "#eae2d6");
+    const grad = c.createLinearGradient(innerX, innerY, innerX, innerY + innerH);
+    grad.addColorStop(0, "#f4efe5");
+    grad.addColorStop(1, "#eae2d5");
     c.fillStyle = grad;
-    c.fillRect(px, py, pw, ph);
+    c.fillRect(innerX, innerY, innerW, innerH);
 
     c.strokeStyle = "rgba(43, 40, 35, 0.055)";
     c.lineWidth = 2;
-    for (let gx = px + 115; gx < px + pw; gx += 115) {
+    for (let gx = innerX + 115; gx < innerX + innerW; gx += 115) {
       c.beginPath();
-      c.moveTo(gx, py);
-      c.lineTo(gx, py + ph);
+      c.moveTo(gx, innerY);
+      c.lineTo(gx, innerY + innerH);
       c.stroke();
     }
-    for (let gy = py + 111; gy < py + ph; gy += 111) {
+    for (let gy = innerY + 111; gy < innerY + innerH; gy += 111) {
       c.beginPath();
-      c.moveTo(px, gy);
-      c.lineTo(px + pw, gy);
+      c.moveTo(innerX, gy);
+      c.lineTo(innerX + innerW, gy);
       c.stroke();
     }
 
@@ -412,10 +506,10 @@ export function paintFullBadgeCanvas(params: {
     c.strokeStyle = "rgba(104, 92, 78, 0.45)";
     c.lineWidth = 3;
     const corners: [number, number, number, number][] = [
-      [px + cm, py + cm, 1, 1],
-      [px + pw - cm, py + cm, -1, 1],
-      [px + cm, py + ph - cm, 1, -1],
-      [px + pw - cm, py + ph - cm, -1, -1],
+      [innerX + cm, innerY + cm, 1, 1],
+      [innerX + innerW - cm, innerY + cm, -1, 1],
+      [innerX + cm, innerY + innerH - cm, 1, -1],
+      [innerX + innerW - cm, innerY + innerH - cm, -1, -1],
     ];
     for (const [cx0, cy0, sx, sy] of corners) {
       c.beginPath();
@@ -431,22 +525,56 @@ export function paintFullBadgeCanvas(params: {
     c.font = "500 28px MiSans, sans-serif";
     c.fillText(
       "SHOWCASE PHOTO  ·  可替换展示照片",
-      px + pw / 2,
-      py + ph * 0.46,
+      innerX + innerW / 2,
+      innerY + innerH * 0.46,
     );
   }
+
+  // Fine matte archival paper tooth over the printed surface
+  if (grainPattern) {
+    c.save();
+    c.globalAlpha = hasPhoto ? 0.62 : 0.9;
+    c.fillStyle = grainPattern;
+    c.fillRect(innerX, innerY, innerW, innerH);
+    c.restore();
+  }
+
+  const statInset = 52;
   const statRects = paintShowcaseStats(
     c,
     record?.stats,
     overrideStats,
-    px + 64,
-    px + pw - 64,
-    py + ph - 64,
-    py + 64,
+    innerX + statInset,
+    innerX + innerW - statInset,
+    innerY + innerH - statInset,
+    innerY + statInset,
     hasPhoto,
   );
   c.restore();
-  drawFaceHoverAccents(c, surfaceState, FACE_COVER_RECT, statRects, hasPhoto);
+
+  // Hairline ink-well border separating the printed image from the white rim
+  roundedRectPath(c, innerX, innerY, innerW, innerH, COVER_INNER_RADIUS);
+  c.strokeStyle = "rgba(82, 68, 52, 0.22)";
+  c.lineWidth = 1.5;
+  c.stroke();
+
+  drawFaceHoverAccents(c, surfaceState, innerRect, statRects, hasPhoto);
+
+  // Smooth anti-aliased rounded die-cut silhouette mask
+  c.save();
+  c.globalCompositeOperation = "destination-in";
+  roundedRectPath(
+    c,
+    COVER_DIE_CUT_INSET,
+    COVER_DIE_CUT_INSET,
+    w - COVER_DIE_CUT_INSET * 2,
+    h - COVER_DIE_CUT_INSET * 2,
+    COVER_OUTER_RADIUS,
+  );
+  c.fillStyle = "#000000";
+  c.fill();
   c.restore();
-  return { headingEdgeNormalized, statRects };
+
+  c.restore();
+  return { statRects };
 }

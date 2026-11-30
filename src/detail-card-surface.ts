@@ -51,6 +51,22 @@ export const FACE_NOTE_RECT: RectBox = { x: 1116, y: 18, w: 880, h: 282 };
 export const FACE_TOGGLE_BTN_RECT: RectBox = { x: 1708, y: 312, w: 288, h: 56 };
 export const FACE_COVER_RECT: RectBox = { x: 48, y: 386, w: 1952, h: 1032 };
 
+export const COVER_CANVAS_W = FACE_COVER_RECT.w;
+export const COVER_CANVAS_H = FACE_COVER_RECT.h;
+export const COVER_W = (FACE_COVER_RECT.w / 2048) * 4.724;
+export const COVER_H = (FACE_COVER_RECT.h / 1485) * 3.426;
+export const COVER_SHADOW_PAD = 0.15;
+export const COVER_SHADOW_W = COVER_W + COVER_SHADOW_PAD * 2;
+export const COVER_SHADOW_H = COVER_H + COVER_SHADOW_PAD * 2;
+export const COVER_LOCAL_X =
+  -2.362 + ((FACE_COVER_RECT.x + FACE_COVER_RECT.w / 2) / 2048) * 4.724;
+export const COVER_LOCAL_Y =
+  3.565 - ((FACE_COVER_RECT.y + FACE_COVER_RECT.h / 2) / 1485) * 3.426;
+export const COVER_DIE_CUT_INSET = 3;
+export const COVER_OUTER_RADIUS = 19;
+export const COVER_PAD = 18;
+export const COVER_INNER_RADIUS = 8;
+
 export const TOGGLE_BADGE_X = 1524;
 export const TOGGLE_BADGE_Y = 276;
 export const TOGGLE_BADGE_W = 512;
@@ -347,7 +363,7 @@ function wrapStickerTextLines(
 
 let cachedGrainCanvas: HTMLCanvasElement | null = null;
 
-function getPaperGrainCanvas(): HTMLCanvasElement | null {
+export function getPaperGrainCanvas(): HTMLCanvasElement | null {
   if (typeof document === "undefined") return null;
   if (cachedGrainCanvas) return cachedGrainCanvas;
   const tile = document.createElement("canvas");
@@ -381,7 +397,7 @@ function getPaperGrainCanvas(): HTMLCanvasElement | null {
   return tile;
 }
 
-function roundedRectPath(
+export function roundedRectPath(
   c: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -703,6 +719,99 @@ export function drawStickerContactShadow(canvas: HTMLCanvasElement) {
   c.restore();
 }
 
+/**
+ * Renders the solid matte off-white adhesive paper backing for the flat
+ * die-cut showcase photo print (matches exact outer rounded silhouette).
+ */
+export function drawCoverBackMask(canvas: HTMLCanvasElement) {
+  canvas.width = 488;
+  canvas.height = 258;
+  const c = canvas.getContext("2d");
+  if (!c) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  const scale = w / COVER_CANVAS_W;
+  const inset = COVER_DIE_CUT_INSET * scale;
+  const radius = COVER_OUTER_RADIUS * scale;
+  c.fillStyle = "#ece7dc";
+  c.fillRect(0, 0, w, h);
+  c.save();
+  c.globalCompositeOperation = "destination-in";
+  roundedRectPath(c, inset, inset, w - inset * 2, h - inset * 2, radius);
+  c.fillStyle = "#000000";
+  c.fill();
+  c.restore();
+}
+
+/**
+ * Renders the soft perimeter contact shadow beneath the flat 3D die-cut
+ * showcase photo print on an isotropic 1:1 world-pixel canvas, matching the
+ * shadow language of the top-right archival sticker.
+ */
+export function drawCoverContactShadow(canvas: HTMLCanvasElement) {
+  const pxPerUnit = 240;
+  const w = Math.round(COVER_SHADOW_W * pxPerUnit);
+  const h = Math.round(COVER_SHADOW_H * pxPerUnit);
+  canvas.width = w;
+  canvas.height = h;
+  const c = canvas.getContext("2d");
+  if (!c) return;
+  c.clearRect(0, 0, w, h);
+
+  const insetX = (COVER_DIE_CUT_INSET / COVER_CANVAS_W) * COVER_W;
+  const insetY = (COVER_DIE_CUT_INSET / COVER_CANVAS_H) * COVER_H;
+  const sx = (COVER_SHADOW_PAD + insetX) * pxPerUnit;
+  const sy = (COVER_SHADOW_PAD + insetY) * pxPerUnit;
+  const sw = (COVER_W - insetX * 2) * pxPerUnit;
+  const sh = (COVER_H - insetY * 2) * pxPerUnit;
+  const sr = (COVER_OUTER_RADIUS / COVER_CANVAS_W) * COVER_W * pxPerUnit;
+
+  const offscreen = w + 256;
+
+  // 1. Tight perimeter contact shadow hugging all four die-cut edges & corners
+  c.save();
+  c.translate(-offscreen, 0);
+  c.shadowColor = "rgba(26, 20, 14, 0.24)";
+  c.shadowBlur = 4.2;
+  c.shadowOffsetX = offscreen + 1.0;
+  c.shadowOffsetY = 2.4;
+  c.fillStyle = "#000000";
+  roundedRectPath(c, sx + 1, sy + 1, sw - 2, sh - 2, Math.max(2, sr - 1));
+  c.fill();
+  c.restore();
+
+  // 2. Soft ambient elevation shadow
+  c.save();
+  c.translate(-offscreen, 0);
+  c.shadowColor = "rgba(26, 20, 14, 0.13)";
+  c.shadowBlur = 12.5;
+  c.shadowOffsetX = offscreen + 1.8;
+  c.shadowOffsetY = 5.2;
+  c.fillStyle = "#000000";
+  roundedRectPath(c, sx + 1.5, sy + 1.5, sw - 3, sh - 3, Math.max(2, sr - 1.5));
+  c.fill();
+  c.restore();
+}
+
+export function hitTestCoverFace(
+  cx: number,
+  cy: number,
+  statsRects: ShowcaseStatRects,
+): DetailFaceHotspot | null {
+  if (
+    cx < COVER_DIE_CUT_INSET ||
+    cx > COVER_CANVAS_W - COVER_DIE_CUT_INSET ||
+    cy < COVER_DIE_CUT_INSET ||
+    cy > COVER_CANVAS_H - COVER_DIE_CUT_INSET
+  ) {
+    return null;
+  }
+  if (inRect(cx, cy, statsRects.rating, 14)) return "rating";
+  if (inRect(cx, cy, statsRects.downloads, 14)) return "downloads";
+  if (inRect(cx, cy, statsRects.comments, 14)) return "comments";
+  return "cover";
+}
+
 export function hitTestStickerFace(
   sx: number,
   sy: number,
@@ -763,13 +872,9 @@ export function drawFaceHoverAccents(
 export function hitTestDetailFace(
   px: number,
   py: number,
-  statsRects: ShowcaseStatRects,
+  _statsRects?: ShowcaseStatRects,
 ): DetailFaceHotspot | null {
   if (inRect(px, py, FACE_TOGGLE_BTN_RECT, 8)) return "toggle-detail";
-  if (inRect(px, py, statsRects.rating, 14)) return "rating";
-  if (inRect(px, py, statsRects.downloads, 14)) return "downloads";
-  if (inRect(px, py, statsRects.comments, 14)) return "comments";
-  if (inRect(px, py, FACE_COVER_RECT, 0)) return "cover";
   return null;
 }
 
