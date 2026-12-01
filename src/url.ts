@@ -1,3 +1,4 @@
+// eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 const SCHEME_PREFIX = /^[a-zA-Z][a-zA-Z\d+.-]*:/;
 const SAFE_COVER_SCHEME = /^(https?:|data:image\/|blob:)/i;

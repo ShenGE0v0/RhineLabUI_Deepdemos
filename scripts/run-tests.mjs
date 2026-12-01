@@ -29,7 +29,7 @@ const UNIT_CHECKS = [
   ["--experimental-strip-types", "scripts/check-motion-preferences.mjs"],
   ["--experimental-strip-types", "scripts/check-pr15-port.mjs"],
   ["--experimental-strip-types", "--test", "scripts/check-detail-selection.mjs"],
-  ["--test", "scripts/check-pwa-redirect.mjs"],
+  ["--test", "scripts/check-build-size.mjs"],
 ];
 
 const DATA_CHECKS = [
@@ -58,7 +58,6 @@ function devUrl() {
 // Each browser script gets its exact target server without port or query conflicts:
 // - Preview checks default to REVIEW_PREVIEW_URL / REVIEW_URL (127.0.0.1:5190)
 // - Detail cover and rearrange checks target Vite dev via REVIEW_DEV_URL (127.0.0.1:5191)
-// - PWA check binds its own ephemeral port against dist/
 const BROWSER_CHECKS = [
   {
     args: ["scripts/check-startup-motion.mjs"],
@@ -79,10 +78,6 @@ const BROWSER_CHECKS = [
   {
     args: ["scripts/check-rearrange.mjs"],
     env: { REVIEW_URL: devUrl() },
-  },
-  {
-    args: ["scripts/check-pwa.mjs"],
-    env: {},
   },
 ];
 

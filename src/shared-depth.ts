@@ -36,7 +36,7 @@ export class SharedDepthBokeh extends BokehPass {
       // Missing hardware depth (or size mismatch) falls back to the original Bokeh depth pass.
       return super.render(renderer, write, read, delta, mask);
     }
-    const uniforms = this.uniforms as Record<string, { value: any }>;
+    const uniforms = this.uniforms as Record<string, { value: unknown }>;
     const originalDepth = uniforms.tDepth.value;
     uniforms.tDepth.value = read.depthTexture;
     uniforms.tColor.value = read.texture;

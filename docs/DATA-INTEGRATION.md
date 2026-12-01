@@ -4,10 +4,18 @@
 
 ---
 
-## 1. 四种数据输入方式
+## 1. 五种数据输入方式
 
-### 方式一：页面启动前全局预注入（`window.__DEEPDEMOS_DATA__`）
-在主脚本加载前挂载全局变量（亦兼容别名 `window.__RHINE_DATA__`）。支持数组、数据集对象、`Promise`、无参工厂函数或 `{ load(signal?) }` 适配器。启动最多等待 5 秒，超时或失败时显示空状态。适配器可使用传入的 `AbortSignal` 取消工作。
+### 方式一：受控 React 组件 Props（主站推荐）
+主包入口 [src/index.ts](../src/index.ts) 导出 `<ArchiveShowcase />`（`ArchiveShowcaseProps`），可直接嵌入主站 React 路由或容器并由外部传入受控或半受控状态：
+- **数据与资源**：`records`、`columns`、`categories`、`modelVotes`、`coverResolver`、`resolveAssetUrl`（支持为三维模型、图标字体等静态资产指定主站根路径或自定义映射）
+- **受控状态与回调**：`mode` / `defaultMode` / `onModeChange`、`selectedId` / `defaultSelectedIndex` / `onSelectRecord`、`detailOpen` / `onDetailOpenChange`、`activeModelSortId` / `onModelSortChange`
+- **运行配置与钩子**：`skipStartupGate`、`reducedMotion`、`quality`、`superPerformance`、`onReady`、`onError`、`onCopyPrompt`、`exposeWindowDebugApi`（预览壳打开，主站按需开启）
+
+以下方式二至方式四主要服务于独立预览壳 [src/preview/PreviewApp.tsx](../src/preview/PreviewApp.tsx)：
+
+### 方式二：页面启动前全局预注入（`window.__DEEPDEMOS_DATA__`）
+在预览页入口脚本加载前挂载全局变量（亦兼容别名 `window.__RHINE_DATA__`）。支持数组、数据集对象、`Promise`、无参工厂函数或 `{ load(signal?) }` 适配器。启动最多等待 5 秒，超时或失败时显示空状态。适配器可使用传入的 `AbortSignal` 取消工作。
 
 ```html
 <script>
@@ -28,11 +36,11 @@
 </script>
 ```
 
-### 方式二：URL 参数启动拉取（`?data=<json-url>`）
-访问 `/?data=/api/demos.json` 可在启动时加载 JSON。支持同源相对路径或启用 CORS 的 HTTP(S) 接口，等待上限也是 5 秒。PWA 预缓存核心程序与三维模型（字体分片按需缓存，不保存业务资料），离线重开时如果无法取得外部数据，页面会载入空状态。
+### 方式三：URL 参数启动拉取（`?data=<json-url>`）
+访问 `/?data=/api/demos.json` 可在预览页启动时加载 JSON。支持同源相对路径或启用 CORS 的 HTTP(S) 接口，等待上限也是 5 秒；如果无法取得外部数据，页面会载入空状态。
 
-### 方式三：运行时控制台／宿主 JS 接口（`window.rhine`）
-应用就绪后，可通过 `window.rhine` 动态替换全量数据、拉取远端接口、增量刷新单条记录或配置封面地址改写器：
+### 方式四：运行时控制台／宿主 JS 接口（`window.rhine`）
+预览应用就绪（或组件开启 `exposeWindowDebugApi`）后，可通过 `window.rhine` 动态替换全量数据、拉取远端接口、增量刷新单条记录或配置封面地址改写器：
 
 | 方法 | 说明 |
 | --- | --- |
@@ -46,8 +54,8 @@
 
 收藏界面已移除（`#mobile-dock` 只保留「检索」，不再有收藏弹窗、热键与 `rhine-saved` 本地存储）。数据层仍**预留**收藏接口：`normalizeArchiveDataset()` / `setArchiveDataset()` 继续接收 `bookmarkScope`，`getArchiveBookmarkScope()` 返回 `"builtin"`、`"external:<scope>"` 或 `null`，`hasStableArchiveId()` 标识明确声明且唯一的 `id`，`ArchiveDataChangeEvent` 的 `update` 分支保留 `previousStableId`。当前这些值只被读取和保留，不写入任何本地存储；将来接回收藏时可直接复用，无需改动数据集格式。
 
-### 方式四：模块化源码集成（`src/data.ts` + `src/data-source.ts`）
-使用与网页入口同一模块实例时，业务代码可直接调用以下接口。数据写入后网页同步更新选中项、阵列、标题和检索结果。
+### 方式五：模块化数据源工具（`src/data.ts` + `src/data-source.ts`）
+预览壳与工具代码也可直接调用底层纯数据源方法（`<ArchiveShowcase />` 内部持有隔离 Store，不共享模块全局单例）：
 - `setArchiveDataset(input)` / `updateArchiveRecord(idOrIndex, patch)` / `subscribeArchiveData(listener)`
 - `createFetchAdapter(url, { transform, coverResolver, bookmarkScope })` / `createStaticAdapter(dataset)`（`bookmarkScope` 为预留字段）
 
@@ -133,17 +141,14 @@ await window.rhine.loadData("/api/works", {
 | `?scene=archive` | 跳过启动门控直接进入总览阵列（调试与回归脚本使用）。 |
 | `?scene=detail` | 跳过启动门控直接进入当前档案的 3D 详情态（跳过总览预热）。 |
 | `?data=<json-url>` | 启动时从同源相对路径或支持 CORS 的 `http(s):` 地址拉取数据集（上限 5 秒，失败或超时回退空状态）。 |
-| `?source=pwa` | `manifest.webmanifest` 主屏幕启动入口标记（由 PWA 清单携带，不影响路由逻辑）。 |
 
 ### 模型重排与数据集替换行为
 
-- 调用 `rhine.sortByModel(idOrName)` 或点击左上角票数行触发 `sortArchiveByModel()` 时，数据层派发 `kind: "reorder"` 事件；在启用过渡与波浪动效的总览态下，场景执行约 `6.16 s` 的可打断重排动画（光条滑出 → 卡匣落槽 → 逐张压平 → 分帧切状态/清缓存/换面 → 奇偶排横移 1 列宽对穿 → 重播入场波与光条滑回）；开启减弱动效或处于详情态时零延迟落定。
+- 调用 `rhine.sortByModel(idOrName)` 或点击左上角票数行触发 `sortArchiveByModel()` 时，数据层按 **精确/变体 → 同厂商 → 其他模型** 进行跨分类档位隔离重排（匹配目标模型与变体的作品全部汇聚到最前列且不与无关模型混列，支持 `/` 多模型标注、模型 `id` 别名及 `DEEPSEEK`/`DS`、`HUNYUAN`/`HY`、`DS-UNKNOWN` 等简称匹配；检索弹窗的 `categories` 与 `rhine.getData().columns` 仍保持真实分类列，重置排序后 100% 恢复原分类列与记录顺序），并派发 `kind: "reorder"` 事件；在启用过渡与波浪动效的总览态下，场景执行约 `6.16 s` 的可打断重排动画（光条滑出 → 卡匣落槽 → 逐张压平 → 分帧切状态/清缓存/换面 → 奇偶排横移 1 列宽对穿 → 重播入场波与光条滑回）；开启减弱动效或处于详情态时零延迟落定。
 - 调用 `rhine.setData()` / `rhine.loadData()` 整体替换数据集派发 `kind: "replace"` 事件，会立即中止在途重排动画、重置模型排序，并在存在稳定 `id` 时优先保留当前选中项。
 
 ### 独立 Store 工厂（模块化接入）
 
-`src/data.ts` 现提供 `createArchiveStore(initialDataset?)` 工厂与 `ArchiveDataSource` 只读接口；`ArchiveScene` 构造器第 5 参数支持直接注入自定义 `ArchiveDataSource`（缺省使用 `defaultArchiveStore`），用于隔离单测或多实例渲染场景。
+`src/data.ts` 现提供 `createArchiveStore(initialDataset?)` 工厂与 `ArchiveDataSource` 只读接口；`ArchiveScene` 构造器第 5 参数支持直接注入自定义 `ArchiveDataSource`（缺省使用 `defaultArchiveStore`），第 6 参数支持注入 `resolveAssetUrl` 资产路径解析器；`<ArchiveShowcase />` 在组件实例内部创建并隔离 `createArchiveStore()`。
 
-空页面上的 `rhine.setData` / `rhine.loadData` 可用 `await` 等待应用模块交接，再通过 `rhine.stats().ready` 观察三维场景就绪。运行期仍不接受空数组替换已有场景。
-
-空入口的模块交接失败时会显示 RECONNECT；后续接入须整页重新连接，失败态不继续请求或写入。
+空状态（无记录）下通过 `<ArchiveShowcase records={...} />` 传入非空数据或调用 `rhine.setData` / `rhine.loadData` 即可异步初始化三维场景；可通过 `onReady` 回调或 `rhine.stats().ready` 观察三维场景就绪。运行期仍不接受空数组替换已有场景。

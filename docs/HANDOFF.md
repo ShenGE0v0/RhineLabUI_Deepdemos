@@ -5,10 +5,10 @@
 | 字段 | 当前值 |
 | --- | --- |
 | 项目 / 仓库 | **DEEPDEMOS 档案库**（`RhineLabUI` / `rhine-lab-analysis-os`） |
-| 维护范围 | 仅网页端（含 PWA 与 Cloudflare Pages / Vercel 静态部署）；桌面壁纸端与音频系统已移除 |
-| 技术栈 | TypeScript + Three.js + Vite + 原生 DOM/SVG/Canvas（**禁止引入前端 UI 框架，禁止启用前端/动效 Skill**） |
-| 运行环境 | Node.js `>= 20.19`（20.x）或 `>= 22.12`（运行 `test:unit` / `test:data` 需含 `--experimental-strip-types` 的 Node `>= 22.12`）；浏览器需支持 WebGL 2 |
-| 代码基线 | 以 `git log -1` 为准（当前 `59c1d89`；里程碑链：`6031517` 审计 I1 → `1621c4c` 审计 I2/I3 结构解耦与缓存分层 → `017ba54` 平面模切相纸封面 → `59c1d89` 同区原地相纸详情） |
+| 维护范围 | 面向主站（`ds-demos-showcase`）的受控 React 组件 `<ArchiveShowcase />` 及独立 Vite 预览页（已移除 PWA、Cloudflare / Vercel 与桌面端管线） |
+| 技术栈 | **React 18 + TypeScript 6 + Vite 8 + Vitest 5 + Tailwind CSS 4（无 Preflight）+ CSS Modules + Ring UI 7（经 `src/components/ui/` 边界隔离）+ Three.js** |
+| 运行环境 | Node.js `>= 24.0.0` + pnpm `>= 10.0.0`；浏览器需支持 WebGL 2 |
+| 代码基线 | 以 `git log -1` 为准（主站技术栈适配前基线 `59c1d89`：审计 I1 → I2/I3 → 平面模切相纸封面 → 同区原地相纸详情；现已完成 React 18 / Ring UI 7 / Tailwind 4 / pnpm 改造） |
 | 核心 3D 资产 | [archive-cassette.glb](../public/assets/archive-cassette.glb) · SHA-256：`3709431D763F8BE1B7975DBA1614B690C6AF41D2D121F2C4E6CE326D2973C830` |
 
 ---
@@ -19,9 +19,9 @@
    - 先读 [开发规范与交付流程](AGENTS.md)（锁定技术边界、编码红线、五步交付流程与**提交禁令**）。
    - 再读本文（确定模块位置、运行时不变量与验证命令）。
    - 仅按当前任务需要，打开 §2 中对应的唯一真相源文档，避免全量通读浪费上下文。
-2. **先跑基线自检**（纯 Node，无需浏览器）：
+2. **先跑基线自检**（纯 Node / JSDOM，无需浏览器）：
    ```sh
-   npx tsc --noEmit && npm run test:unit && npm run test:data
+   pnpm typecheck && pnpm lint && pnpm check:ui && pnpm test && pnpm test:unit && pnpm test:data
    ```
 3. **严守交付闭环**：所有非只读修改必须遵循 **实现 → 本地自测 → 独立只读子代理审核 → 修正复验 → 四项交付报告**；**未经用户终审明确同意，禁止执行 `git commit`、`git push` 或 `git merge`**。
 
@@ -35,10 +35,8 @@
 | --- | --- | --- |
 | 代码边界、红线、命令速查、五步交付 | [AGENTS.md](AGENTS.md) | 每次接手必读 |
 | 视觉、布光、卡匣规格与**全站动效唯一真相** | [DESIGN.md](DESIGN.md) | 修改 UI、样式、动效、3D 镜头或布光前 |
-| 外部数据接入、`?scene=`/`?data=`、`window.rhine`、`modelVotes`、`createArchiveStore()` | [DATA-INTEGRATION.md](DATA-INTEGRATION.md) | 修改数据层、外部注入、票数榜单或深链前 |
+| 外部数据接入、`?scene=`/`?data=`、`window.rhine`、`modelVotes`、`createArchiveStore()` | [DATA-INTEGRATION.md](DATA-INTEGRATION.md) | 修改组件 Props、外部注入、票数榜单或深链前 |
 | 内置 `archives.json` 字段格式、TXT 导出与本地测试数据隔离 | [content/README.md](../content/README.md) | 修改空数据契约或外部接入前 |
-| PWA 安装、分层缓存与更新恢复页 | [PWA.md](PWA.md) | 修改 `build-pwa.mjs`、`pwa-worker.js` 或 `update.html` 前 |
-| Cloudflare Pages 黑名单打包、缓存头与 308 兼容 | [CLOUDFLARE-DEPLOYMENT.md](CLOUDFLARE-DEPLOYMENT.md) | 修改构建产线、打包脚本或 `_headers` 前 |
 | 六领域总体审计结论、整改状态与剩余低优债 | [AUDIT.md](AUDIT.md) | 规划重构、排查技术债前 |
 | 按时间倒序的里程碑合入与实机复验日志 | [CHANGELOG.md](CHANGELOG.md) | 追溯历史演进与过往回归记录时 |
 | 上游 PR #15 渲染优化署名 | [PR15-ATTRIBUTION.md](PR15-ATTRIBUTION.md) | 涉及帧复用/渲染统计归属时 |
@@ -49,22 +47,28 @@
 ## 3. 运行时架构与数据流一览
 
 ```text
-[冷启动薄入口]
-  index.html + src/startup.css (首屏绘制) ──▶ src/startup-shell.ts (?scene 隐藏按钮 & 故障可恢复)
-                                         │ dynamic import
+[预览 / 宿主入口]
+  src/index.ts ──▶ 导出受控组件 <ArchiveShowcase /> 与 TS 类型（供主站 ds-demos-showcase 挂载）
+  index.html + src/main.tsx ─▶ src/preview/PreviewApp.tsx（独立预览壳：?scene=/?data=/window.__DEEPDEMOS_DATA__/window.rhine）
+                                         │
                                          ▼
-[应用编排层]                     src/app-entry.ts（空态/数据门控）→ src/main.ts (frame() try/catch/finally + isSettled 降频 + window.rhine)
+[组件编排层]                     src/components/archive-showcase/ArchiveShowcase.tsx
+                                   ├── 样式与 UI 边界:
+                                   │          src/styles/global.css（Tailwind 4 无 Preflight + MiSans 字体声明）
+                                   │          src/components/ui/（Ring UI 7 Button / GhostButton / Input 边界封装，pnpm check:ui 守卫）
                                    ├── 数据层: content/archives.json（空）─▶ src/data.ts (createArchiveStore / ArchiveDataSource)
                                    │          + src/data-source.ts (启动注入/5s 超时) + src/url.ts (URL 白名单)
                                    │          + src/model-votes-data.ts (榜单归一化)
-                                   ├── 2D 无底浮层 (统一微粒蚀刻溶解):
-                                   │          src/mist-etch-dissolve.ts / src/mist-dissolve-surface.ts
-                                   │          ├─ block-dissolve-title.ts (右上角标题)
-                                   │          ├─ clean-cover-preview.ts  (右上角 HiDPI 双画布封面)
-                                   │          ├─ mist-dissolve-toast.ts  (无底 #toast)
-                                   │          ├─ model-votes-panel.ts + model-votes-indicator.ts (模型票数 & 共享炭黑竖条)
-                                   │          └─ viewport-layout.ts      (desktop / phone / tablet 原生 CSS 像素)
-                                   └── 3D 场景层: src/scene.ts (ArchiveScene 状态机，注入 ArchiveDataSource)
+                                   ├── 2D 无底 React 浮层 (CSS Modules + 8 层 SVG 微粒蚀刻溶解):
+                                   │          src/mist-etch-dissolve.ts / src/mist-dissolve-surface.ts + EtchMaskDefs.tsx
+                                   │          ├─ ArchiveStartupOverlay.tsx (空状态 / 暖纸开场门控)
+                                   │          ├─ ArchiveTitleOverlay.tsx   (右上角标题)
+                                   │          ├─ ArchiveCoverPreview.tsx   (右上角 HiDPI 双画布封面)
+                                   │          ├─ ArchiveToast.tsx          (无底 #toast)
+                                   │          ├─ ModelVotesOverlay.tsx + model-votes-indicator.ts (模型票数 & 共享炭黑竖条)
+                                   │          ├─ MobileControls.tsx + MobileDetailSheet.tsx + DetailAccessRegion.tsx + SearchModal.tsx
+                                   │          └─ viewport-layout.ts        (desktop / phone / tablet 原生 CSS 像素)
+                                   └── 3D 场景层: src/scene.ts (ArchiveScene 状态机，注入 ArchiveDataSource 与 resolveAssetUrl)
                                               ├─ scene-fields.ts            (常量/波浪/重排数学)
                                               ├─ scene-underlight-shaders.ts (底槽补光与表面 GLSL 补丁)
                                               ├─ scene-detail-meshes.ts     (3D 贴纸/相纸详情/微蚀开关)
@@ -75,29 +79,30 @@
                                               ├─ scene-render.ts            (帧复用判定与阴影节流)
                                               └─ render-state.ts + archive-*.ts (循环阵列/可见性/光照/拖拽物理)
 
-[构建与发布管线]
-  export-records.mjs ─▶ tsc ─▶ vite build (three vendor chunk) ─▶ build-pwa.mjs (55 核心预缓存 + 按需字体分片)
-                                                                       └─▶ package-cloudflare.mjs (dist 全量 − 7 黑名单 + _headers/404.html = 814 文件)
+[构建与校验管线]
+  export-records.mjs ─▶ tsc --noEmit ─▶ vite build (Tailwind 4 + three vendor chunk + 版本化 GLB) ─▶ trim-build.mjs
+  eslint . + check-ui-contract.mjs + vitest run + run-tests.mjs (unit / data / browser)
 ```
 
 ---
 
 ## 4. 任务 → 源码 → 验证脚本路由表
 
-> 纯 Node 校验脚本优先通过 `npm run test:unit` / `npm run test:data` 统一运行；如需单跑 `scripts/check-*.mjs`，请按 [run-tests.mjs](../scripts/run-tests.mjs) 附加 `--experimental-strip-types`（基于 `node:test` 的脚本另加 `--test`）。
+> 纯 Node 校验脚本优先通过 `pnpm test:unit` / `pnpm test:data` 统一运行；如需单跑 `scripts/check-*.mjs`，请按 [run-tests.mjs](../scripts/run-tests.mjs) 附加 `--experimental-strip-types`（基于 `node:test` 的脚本另加 `--test`）。React / Ring UI 组件单测通过 `pnpm test`（Vitest）运行。
 
 | 改动目标 | 主要源码文件 | 建议立即运行的校验 |
 | --- | --- | --- |
-| 冷启动首屏与加载恢复 | [index.html](../index.html)、[startup.css](../src/startup.css)、[startup-shell.ts](../src/startup-shell.ts)、[app-entry.ts](../src/app-entry.ts)、[startup.ts](../src/startup.ts) | `npm run build` + `check-startup-motion.mjs`（预览服 `5190`） |
-| 3D 总览阵列、入场与模型重排 | [scene.ts](../src/scene.ts)、[scene-fields.ts](../src/scene-fields.ts)、[archive-loop.ts](../src/archive-loop.ts)、[archive-visibility.ts](../src/archive-visibility.ts) | `npm run test:unit` + `check-rearrange.mjs`（开发服 `5191`） |
-| 卡匣材质、底槽补光与 GLSL 着色器 | [scene-materials.ts](../src/scene-materials.ts)、[scene-underlight-shaders.ts](../src/scene-underlight-shaders.ts)、[archive-slot-underlight.ts](../src/archive-slot-underlight.ts)、[archive-lighting.ts](../src/archive-lighting.ts)、[archive-overview-look.ts](../src/archive-overview-look.ts)、[archive-surfaces.ts](../src/archive-surfaces.ts) | `npx tsc --noEmit` + `check-appearance.mjs` + `check-shell.mjs` |
-| 详情镜头、3D 贴纸与原地相纸详情 | [scene-detail-camera.ts](../src/scene-detail-camera.ts)、[scene-detail-meshes.ts](../src/scene-detail-meshes.ts)、[scene-card-painting.ts](../src/scene-card-painting.ts)、[detail-card-surface.ts](../src/detail-card-surface.ts)、[detail-card-selection.ts](../src/detail-card-selection.ts) | `npm run test:unit` + `check-detail-hover.mjs`（`5190/?scene=detail`）+ `check-detail-cover.mjs`（开发服 `5191/?scene=detail`） |
+| 受控组件入口、独立预览与冷启动门控 | [index.ts](../src/index.ts)、[index.html](../index.html)、[main.tsx](../src/main.tsx)、[PreviewApp.tsx](../src/preview/PreviewApp.tsx)、[ArchiveStartupOverlay.tsx](../src/components/archive-showcase/ArchiveStartupOverlay.tsx) | `pnpm test` + `pnpm build` + `check-startup-motion.mjs`（预览服 `5190`） |
+| Ring UI 7 边界封装与基础交互控件 | [src/components/ui/](../src/components/ui/index.ts)、[global.css](../src/styles/global.css)、[check-ui-contract.mjs](../scripts/check-ui-contract.mjs) | `pnpm check:ui` + `pnpm test` + `pnpm lint` |
+| 3D 总览阵列、入场与模型重排 | [scene.ts](../src/scene.ts)、[scene-fields.ts](../src/scene-fields.ts)、[archive-loop.ts](../src/archive-loop.ts)、[archive-visibility.ts](../src/archive-visibility.ts) | `pnpm test:unit` + `check-rearrange.mjs`（开发服 `5191`） |
+| 卡匣材质、底槽补光与 GLSL 着色器 | [scene-materials.ts](../src/scene-materials.ts)、[scene-underlight-shaders.ts](../src/scene-underlight-shaders.ts)、[archive-slot-underlight.ts](../src/archive-slot-underlight.ts)、[archive-lighting.ts](../src/archive-lighting.ts)、[archive-overview-look.ts](../src/archive-overview-look.ts)、[archive-surfaces.ts](../src/archive-surfaces.ts) | `pnpm typecheck` + `check-appearance.mjs` + `check-shell.mjs` |
+| 详情镜头、3D 贴纸与原地相纸详情 | [scene-detail-camera.ts](../src/scene-detail-camera.ts)、[scene-detail-meshes.ts](../src/scene-detail-meshes.ts)、[scene-card-painting.ts](../src/scene-card-painting.ts)、[detail-card-surface.ts](../src/detail-card-surface.ts)、[detail-card-selection.ts](../src/detail-card-selection.ts) | `pnpm test:unit` + `check-detail-hover.mjs`（`5190/?scene=detail`）+ `check-detail-cover.mjs`（开发服 `5191/?scene=detail`） |
 | 指针拖拽、惯性滑行与滚轮交互 | [scene-pointer.ts](../src/scene-pointer.ts)、[archive-drag.ts](../src/archive-drag.ts) | `check-archive-drag.mjs` + `check-detail-hover.mjs` |
-| 渲染循环、停帧复用、WebGL 丢失与画质 | [main.ts](../src/main.ts)、[scene-render.ts](../src/scene-render.ts)、[render-state.ts](../src/render-state.ts)、[render-quality.ts](../src/render-quality.ts)、[quality-renderer.ts](../src/quality-renderer.ts) | `check-render-updates.mjs` + `check-quality.mjs` + `check-pr15-port.mjs` |
-| 2D 浮层、弹窗、模型票数与微粒溶解 | [mist-etch-dissolve.ts](../src/mist-etch-dissolve.ts)、[mist-dissolve-surface.ts](../src/mist-dissolve-surface.ts)、[block-dissolve-title.ts](../src/block-dissolve-title.ts)、[clean-cover-preview.ts](../src/clean-cover-preview.ts)、[mist-dissolve-toast.ts](../src/mist-dissolve-toast.ts)、[model-votes-panel.ts](../src/model-votes-panel.ts)、[model-votes-indicator.ts](../src/model-votes-indicator.ts) | `check-model-votes.mjs` + `check-touch-layout.mjs`（预览服 `5190`） |
-| 档案数据、外部注入、URL 白名单与隔离 Store | [archives.json](../content/archives.json)、[data.ts](../src/data.ts)、[data-source.ts](../src/data-source.ts)、[url.ts](../src/url.ts)、[model-votes-data.ts](../src/model-votes-data.ts) | `npm run test:data`（含 `export:archives`、`check-url`、`check-store`、`check-content`、`check-model-votes`） |
-| 触屏三档布局、无障碍与减少动态效果 | [viewport-layout.ts](../src/viewport-layout.ts)、[responsive.css](../src/responsive.css)、[style.css](../src/style.css)、[motion-preferences.ts](../src/motion-preferences.ts) | `check-viewport.mjs` + `check-motion-preferences.mjs` + `check-touch-layout.mjs` |
-| PWA 分层缓存与 Cloudflare Pages 打包 | [vite.config.ts](../vite.config.ts)、[build-pwa.mjs](../scripts/build-pwa.mjs)、[pwa-worker.js](../scripts/pwa-worker.js)、[package-cloudflare.mjs](../scripts/package-cloudflare.mjs)、[check-cloudflare-deployment.mjs](../scripts/check-cloudflare-deployment.mjs) | `node --test scripts/check-pwa-redirect.mjs` + `npm run build:cloudflare` + 双次 `CF_PAGES=1` 打包 + `check-pwa.mjs` |
+| 渲染循环、停帧复用、WebGL 丢失与画质 | [ArchiveShowcase.tsx](../src/components/archive-showcase/ArchiveShowcase.tsx)、[scene-render.ts](../src/scene-render.ts)、[render-state.ts](../src/render-state.ts)、[render-quality.ts](../src/render-quality.ts)、[quality-renderer.ts](../src/quality-renderer.ts) | `check-render-updates.mjs` + `check-quality.mjs` + `check-pr15-port.mjs` |
+| 2D 浮层、弹窗、模型票数与微粒溶解 | [mist-etch-dissolve.ts](../src/mist-etch-dissolve.ts)、[mist-dissolve-surface.ts](../src/mist-dissolve-surface.ts)、[ArchiveTitleOverlay.tsx](../src/components/archive-showcase/ArchiveTitleOverlay.tsx)、[ArchiveCoverPreview.tsx](../src/components/archive-showcase/ArchiveCoverPreview.tsx)、[ArchiveToast.tsx](../src/components/archive-showcase/ArchiveToast.tsx)、[ModelVotesOverlay.tsx](../src/components/archive-showcase/ModelVotesOverlay.tsx)、[model-votes-indicator.ts](../src/model-votes-indicator.ts)、[SearchModal.tsx](../src/components/archive-showcase/SearchModal.tsx) | `pnpm test` + `check-model-votes.mjs` + `check-touch-layout.mjs`（预览服 `5190`） |
+| 档案数据、外部注入、URL 白名单与隔离 Store | [archives.json](../content/archives.json)、[data.ts](../src/data.ts)、[data-source.ts](../src/data-source.ts)、[url.ts](../src/url.ts)、[model-votes-data.ts](../src/model-votes-data.ts) | `pnpm test:data`（含 `export:archives`、`check-url`、`check-store`、`check-content`、`check-model-votes`） |
+| 触屏三档布局、无障碍与减少动态效果 | [viewport-layout.ts](../src/viewport-layout.ts)、[ArchiveShowcase.module.css](../src/components/archive-showcase/ArchiveShowcase.module.css)、[MobileControls.tsx](../src/components/archive-showcase/MobileControls.tsx)、[MobileDetailSheet.tsx](../src/components/archive-showcase/MobileDetailSheet.tsx)、[motion-preferences.ts](../src/motion-preferences.ts) | `pnpm check:viewport` + `check-motion-preferences.mjs` + `check-touch-layout.mjs` |
+| 构建裁剪与资源校验 | [vite.config.ts](../vite.config.ts)、[trim-build.mjs](../scripts/trim-build.mjs)、[check-build-size.mjs](../scripts/check-build-size.mjs) | `pnpm build` + `pnpm test:unit` |
 
 ---
 
@@ -116,35 +121,32 @@
 - **重排三帧缓存刷清**：模型重排 `swap` 分为 `swapStage 1 → 2 → 3`（首帧切态与应用覆盖、次帧释放旧缓存且 `overviewBadgeUniform.value` 保持 `hoverBadgeFallback` 防闪回、第三帧重绘绑定并清零 `overviewBadgeDirty`），任何提前打断必须走 `finishRearrange()` 兜底。
 - **相纸详情原地融换**：桌面与横屏的详情只能复用同一张 `DetailCoverSticker` 纸卡，在**内框**区域内原地融换「相纸照片 ↔ 暖棉纸正文」（蚀刻网格与时长以 [DESIGN.md](DESIGN.md) §6 为唯一真相）；纸卡外框白边、纸背与接触投影不得位移，[scene-detail-camera.ts](../src/scene-detail-camera.ts) 的 `solveFixedDetailCameraPose()` 不得再因 `drawer` 侧移重构图（`drawer` 仅对竖屏阅读层的 `frameCenterY` / `frameHeight` 生效），中途反向必须沿用当前蚀刻进度。
 - **数据源依赖注入**：[scene.ts](../src/scene.ts) 与全部 `src/scene-*.ts` 必须经由注入的 `this.data`（`ArchiveDataSource`）读取数据，禁止新增对 `data.ts` 模块级单例的直接导入读取。
-- **停帧降频链路**：[main.ts](../src/main.ts) `frame()` 必须保留 `try/catch/finally` 续订 rAF；静置复用或 `webglcontextlost` 期间由 `scene.isSettled`（依赖 `renderState.isDirty`）将轮询降至 `≤ 15 fps`。
+- **停帧降频链路**：[ArchiveShowcase.tsx](../src/components/archive-showcase/ArchiveShowcase.tsx) 内 rAF 渲染循环保留 `try/catch/finally` 续订与异常去重上报；静置复用或 `webglcontextlost` 期间由 `scene.isSettled`（依赖 `renderState.isDirty`）将轮询降至 `≤ 15 fps`，卸载时必须完整 `dispose()` 场景、清理 `ResizeObserver`、窗口监听与手柄轮询。
 
-### 自动化测试与部署隐式契约（高发踩坑点）
+### 自动化测试与构建隐式契约（高发踩坑点）
 - **`check-rearrange.mjs` 实例属性契约**：该脚本通过劫持 `ArchiveScene.prototype.getStats` 获取实例，调用 `update()` / `setMotion()` / `finishRearrange()`，并直接读写 `rearrange`（含 `.elapsed`）、`rearrangeRelease`（含 `.prevField`）、`drawnCells`、`instances`、`cardPhotoSrc`、`cardPhotos`、`cardStatsOverrides`、`motion`、`clock`，重命名或挪走前必须同步适配该脚本。
 - **`check-detail-cover.mjs` 实例属性契约**：该脚本同样劫持 `ArchiveScene.prototype.getStats` 取实例，只读 `detailPulloutLayout.openSourceRect`、`detailCoverGroup`、`detailCoverDissolveProgress.value`、`camera`、`renderer`、`clock`（并调用 `update()`），并断言 `rhine.stats().coverDissolve` 的 `{ state, visibility }` 开合、双向中途反接与减少动态效果瞬态落定；重命名这些成员前必须同步适配该脚本。
 - **浏览器脚本端口隔离**（见 [run-tests.mjs](../scripts/run-tests.mjs)）：
   - `check-startup-motion.mjs`、`check-touch-layout.mjs`、`check-detail-hover.mjs` 默认指向 **Vite preview 服务（`127.0.0.1:5190`）**；
   - `check-detail-cover.mjs`、`check-rearrange.mjs` 通过源码模块探测真实实例，必须指向 **Vite dev 服务（`127.0.0.1:5191`）**；
-  - `check-pwa.mjs` 自动在空闲端口托管 `dist/`，无需手起服务。
-- **PWA 单缓存命名空间断言**：[check-pwa.mjs](../scripts/check-pwa.mjs) 仍断言 `rhine-lab:` 前缀缓存总数 `=== 1`；当前生产外壳为 55 项核心预缓存与 753 个按需字体分片，业务档案、TXT 和封面不进入发布目录，本地开发封面不属于生产离线资源。
 - **手机横屏票数行高度**：[check-touch-layout.mjs](../scripts/check-touch-layout.mjs) 校验 `667×375` 手机横屏下 6 行 `.model-vote-row` 不得与 `#mobile-dock` 重叠，因此常规触屏为 `44px` 命中区，手机横屏保持 `34px`。
-- **数据与产品边界**：仓库为空数据版本，`content/archives.json` 保持三项空数组，默认模型票数为空；作品资料、提示词、作者、榜单、TXT 与封面只能来自本地忽略目录或外部数据。`src/app-entry.ts` 在非空数据就绪后才导入 `main.ts`，空页面仍可通过 `rhine.setData/loadData` 接入。运行中的场景不接受空数组替换。详见 [数据说明](../content/README.md)。
-- **截图脚本与构建目录**：调试截图统一写入同级 `../RhineLabUI-screenshots/`；执行 `node scripts/dev-shot.mjs <url> [out.png] [js] [ms]` 时，第 4 参数传 `0` 会回落为 `9000 ms`，抓中途帧须传 `1` 并在 JS 内自行 `setTimeout`（详见 [AGENTS.md](AGENTS.md)）。`dist/` 与 `release/cloudflare/` 为构建产物，不提交入库；`CF_PAGES=1` 输出固定至 `release/cloudflare/site` 并每次先清空旧文件。
+- **数据与产品边界**：仓库为空数据版本，`content/archives.json` 保持三项空数组，默认模型票数为空；作品资料、提示词、作者、榜单、TXT 与封面只能来自本地忽略目录或外部数据。`<ArchiveShowcase />` 在 `records` 为空时停留空状态而不挂载 WebGL 场景；独立预览壳支持经由 `rhine.setData/loadData` 从空状态异步进入真实场景。运行中的场景不接受空数组替换。详见 [数据说明](../content/README.md)。
+- **截图脚本与构建目录**：调试截图统一写入同级 `../RhineLabUI-screenshots/`；执行 `node scripts/dev-shot.mjs <url> [out.png] [js] [ms]` 时，第 4 参数传 `0` 会回落为 `9000 ms`，抓中途帧须传 `1` 并在 JS 内自行 `setTimeout`（详见 [AGENTS.md](AGENTS.md)）。`dist/` 为构建产物，不提交入库。
 
 ---
 
 ## 6. 调试接口与 URL 参数速查
 
 ### 本地服务与 URL 查询参数
-- **本地开发**：`npm run dev -- --port 5173`（仅监听 `127.0.0.1`）
+- **本地开发**：`pnpm dev -- --port 5173`（仅监听 `127.0.0.1`）
 - **手动抓图**：`node scripts/dev-shot.mjs "http://127.0.0.1:5173/?scene=archive" archive.png`
 
 | URL 参数 | 行为 |
 | --- | --- |
-| `/`（无参数） | 完整冷启动流程：有数据时进入按钮就绪后需点击「点击进入」或按 Enter；无外部数据时停留空状态「暂无档案」 |
+| `/`（无参数） | 独立预览完整冷启动流程：有数据时进入按钮就绪后需点击「点击进入」或按 Enter；无外部数据时停留空状态「暂无档案」 |
 | `/?scene=archive` | 跳过启动交互直达总览阵列（播放入场） |
 | `/?scene=detail` | 跳过启动交互与总览预热直达详情视图 |
 | `/?data=<json-url>` | 启动时拉取同源相对路径或允许 CORS 的 HTTP(S) JSON（上限 5 s，失败或未接入时显示空状态） |
-| `/?source=pwa` | PWA `manifest.webmanifest` 的 `start_url` 标识，导航由 SW 命中预缓存首页 |
 
 ### 运行时控制台接口（`window.rhine`）
 
@@ -162,10 +164,10 @@
 
 | 改动级别 | 必跑命令 | 预期基线指标 |
 | --- | --- | --- |
-| 任意 TS/JS 改动 | `npx tsc --noEmit && npm run test:unit` | `tsc` 0 错误；`test:unit` **20/20 通过** |
-| 涉及档案数据 / URL / Store / 榜单 | `npm run test:data` | **5/5 通过**（含空内容校验、URL 白名单、Store 隔离与榜单归一化） |
-| 涉及构建、PWA 或部署 | `npm run build:cloudflare`（已内含 `npm run build`）+ 连续两次 `CF_PAGES=1` 执行 `node scripts/package-cloudflare.mjs` | 离线预缓存 **55 文件 / ~3.1 MiB**（≤ 120 文件）；Cloudflare 发行包 **814 文件**（`dist` 减 7 黑名单 + `_headers`/`404.html`）；双次 `CF_PAGES=1` 无残留报错 |
-| 涉及视觉、交互、动效或重排（需 Playwright） | 先执行 `npm run build`，再分别启动 `npm run preview -- --port 5190` 与 `npm run dev -- --port 5191`，最后运行 `npm run test:browser -- --require-browser` | 6 项浏览器脚本全过（无 Playwright 环境下本地 `npm run test:browser` 自动跳过；CI 下强制失败） |
+| 任意 TS/TSX/JS 改动 | `pnpm typecheck && pnpm lint && pnpm check:ui && pnpm test && pnpm test:unit` | `typecheck`/`lint`/`check:ui` 0 错误；Vitest 与 `test:unit`（**20/20**）全通过 |
+| 涉及档案数据 / URL / Store / 榜单 | `pnpm test:data` | **5/5 通过**（含空内容校验、URL 白名单、Store 隔离与榜单归一化） |
+| 涉及构建、字体裁剪或打包产线 | `pnpm build` | `dist/` 构建成功并裁剪未引用字体/未哈希 GLB，`check-build-size.mjs` 纳入 `test:unit` 通过 |
+| 涉及视觉、交互、动效或重排（需 Playwright） | 先执行 `pnpm build`，再分别启动 `pnpm preview -- --port 5190` 与 `pnpm dev -- --port 5191`，最后运行 `pnpm test:browser -- --require-browser` | 5 项浏览器脚本全过（无 Playwright 环境下本地 `pnpm test:browser` 自动跳过；CI 下强制失败） |
 
 ---
 
@@ -175,6 +177,12 @@
 
 | 优先级 | 事项 | 当前状态与验收条件 |
 | --- | --- | --- |
-| P1（待实机环境） | 跨浏览器内核与无障碍实机回归 | 在安装 Playwright 的环境跑通 `npm run test:browser -- --require-browser`；在 Safari（WebKit）与 Firefox（Gecko）实测 SVG `<mask>` 微粒溶解；用 NVDA / VoiceOver 验证 `#clean-title-live` 与 `#result-count` 播报节奏。 |
-| P1（业务接入） | 正式线上数据与首轮提示词接入 | 按 [DATA-INTEGRATION.md](DATA-INTEGRATION.md) 接入线上接口或宿主预注入数据，在空版本上接入非空作品与可选公开 `prompt`。 |
-| P2（可选优化） | 剩余低优技术债（见 [AUDIT.md](AUDIT.md) §0 与 §6） | 可按需单列 PR：进一步拆分 `scene.ts`（将 `update()` 内波浪/弹簧/实例更新独立成模块），把主文件压至 `≤ 2,000` 行；评估 `tsconfig` 更严选项、着色器 `#include` 替换断言封装与安全/配额专项审计。 |
+| P1（待实机环境） | 跨浏览器内核与无障碍实机回归 | 在安装 Playwright 的环境跑通 `pnpm test:browser -- --require-browser`；在 Safari（WebKit）与 Firefox（Gecko）实测 SVG `<mask>` 微粒溶解；用 NVDA / VoiceOver 验证 `#clean-title-live` 与 `#result-count` 播报节奏。 |
+| P1（业务接入） | 正式线上数据与首轮提示词接入 | 通过 `<ArchiveShowcase />` Props 或 [DATA-INTEGRATION.md](DATA-INTEGRATION.md) 接入主站 / 线上数据与可选公开 `prompt`。 |
+| P2（可选优化） | 剩余低优技术债（见 [AUDIT.md](AUDIT.md) §0 与 §6） | 可按需单列 PR：进一步拆分超长核心文件（`scene.ts`、`detail-card-surface.ts`、`data.ts` 等），把 `scene.ts` 压至 `≤ 2,000` 行；评估更严 TS 选项与安全/配额专项审计。 |
+
+## 9. 构建体积边界
+
+`pnpm build` 在 Vite 后运行 `trim-build.mjs`：只裁剪 dist 中未被任何构建 CSS 引用的 MiSans 分片、字体构建元数据和重复无哈希 GLB，不修改仓库字体或 Blender 源资产。当前保留完整 400/600/700 三字重共 565 个分片，每字重 29,415 个字符；300 仅用于空结果符号 ∅，该符号原本就走系统 fallback，选择器 300 保留。新增实际的 300 字重文本时必须恢复 Light 字体声明。
+
+裁剪实测（React 18 + Ring UI 7 + Tailwind 4 + Three 适配后）：`trim-build.mjs` 单次裁剪 195 个未引用文件（7.59 MiB），保留 565 个被引用的 MiSans 分片与哈希 GLB（源 WOFF2 全部字节未改）。

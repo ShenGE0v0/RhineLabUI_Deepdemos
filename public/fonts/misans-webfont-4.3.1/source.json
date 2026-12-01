@@ -6,7 +6,7 @@
   "archive": "https://registry.npmjs.org/misans-webfont/-/misans-webfont-4.3.1.tgz",
   "integrity": "sha512-lVU2j0sS0Ah/DjcqPk7X/2Vo7P2498bWQnpt9ruxHnxqzeaC2caQ+CmHjxNCujiDhHHX0q0w9cfabh9Yj5gG9g==",
   "fontFilesModified": false,
-  "cssChanges": "One MiSans family with 300/400/600/700 weights; remove local() so installed fonts cannot replace pinned files; use versioned same-origin URLs.",
+  "cssChanges": "One MiSans family with complete 400/600/700 weights; unused Light CSS omitted; remove local() so installed fonts cannot replace pinned files; use versioned same-origin URLs.",
   "files": [
     {
       "path": "light/187.woff2",

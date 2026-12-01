@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createArchiveStore } from "../src/data.ts";
+import { modelProvider, modelProvidersOf } from "../src/model-provider.ts";
 import {
   DEFAULT_MODEL_VOTES,
   getModelVotes,
@@ -155,4 +156,190 @@ test("sortArchiveByModel reorders records and columns reversibly without alterin
   } finally {
     sortArchiveByModel(null);
   }
+});
+
+test("modelProvider and modelProvidersOf recognize DeepSeek/OpenAI unknown aliases and multi-model labels without false positives", () => {
+  assert.equal(modelProvider("DS-UNKNOWN"), "deepseek");
+  assert.equal(modelProvider("DS-PRO-0831"), "deepseek");
+  assert.equal(modelProvider("DS-R1"), "deepseek");
+  assert.equal(modelProvider("OPENAI-UNKNOWN"), "openai");
+  assert.equal(modelProvider("openai-proxy"), undefined);
+  assert.equal(modelProvider("ds-test"), undefined);
+
+  assert.deepEqual(modelProvidersOf("DS-UNKNOWN / DEEPSEEK-V4"), ["deepseek"]);
+  assert.deepEqual(modelProvidersOf("HY4 / GROK-4"), ["tencent", "xai"]);
+  assert.deepEqual(modelProvidersOf("UNSPECIFIED"), []);
+});
+
+test("sortArchiveByModel isolates matched works in leading lanes, handles multi-model/ID/alias tiers, preserves real categories, and restores cleanly", () => {
+  const store = createArchiveStore({
+    columns: ["艺术", "空间", "音乐", "物理", "游戏"],
+    records: [
+      { id: "r1", title: "Claude", en: "CLAUDE-SONNET-5.5", category: "艺术" },
+      { id: "r2", title: "V4.1 0908", en: "V4.1FLASH0908", category: "艺术" },
+      { id: "r3", title: "GPT Art", en: "GPT-ASTRA", category: "艺术" },
+      { id: "r4", title: "DS Unknown", en: "DS-UNKNOWN", category: "空间" },
+      { id: "r5", title: "GPT Space", en: "GPT-ASTRA", category: "空间" },
+      { id: "r6", title: "V4.1 Space", en: "V4.1FLASH", category: "空间" },
+      { id: "r7", title: "GPT Variant", en: "GPT 6.2 ASTRA", category: "音乐" },
+      { id: "r8", title: "DS Flash Full", en: "DEEPSEEK-V4-FLASH", category: "音乐" },
+      { id: "r9", title: "DS Flash", en: "DSV4-FLASH", category: "物理" },
+      { id: "r10", title: "GLM", en: "GLM5.3FLASH", category: "物理" },
+      { id: "r11", title: "HY4 Multi", en: "HY4 / GROK-4", category: "游戏" },
+      { id: "r12", title: "DS Vision", en: "DSV4-FLASH-VISION", category: "游戏" },
+      { id: "r13", title: "OpenAI Unk", en: "OPENAI-UNKNOWN", category: "游戏" },
+    ],
+  });
+
+  const originalIds = store.records.map((r) => r.id);
+  const originalColumns = [...store.archiveColumns];
+  const originalCategories = [...store.categories];
+
+  // 1. DSV4-FLASH: exact + alias (DEEPSEEK-V4-FLASH) + variant (DSV4-FLASH-VISION) isolated in lane 0,
+  //    DeepSeek siblings (including DS-UNKNOWN) in provider lane(s), unrelated models in other lane(s).
+  const flashRes = store.sortArchiveByModel({
+    id: "dsv4-flash",
+    name: "DSV4-FLASH",
+    provider: "deepseek",
+  });
+  assert.equal(flashRes.changed, true);
+  assert.equal(flashRes.matchCount, 6);
+  const flashLane0 = store.columnFiles(0).map((i) => store.records[i]);
+  assert.deepEqual(
+    flashLane0.map((r) => r.id),
+    ["r8", "r9", "r12"],
+  );
+  // Real categories stay intact for search modal filtering and dataset snapshot export.
+  assert.deepEqual([...store.categories], originalCategories);
+  const snapDuringSort = store.getArchiveDatasetSnapshot();
+  assert.deepEqual(snapDuringSort.columns, originalColumns);
+  assert.deepEqual(snapDuringSort.categories, originalColumns);
+
+  // Provider lanes must not contain non-DeepSeek models, and trailing lanes contain tier-3 works.
+  const allSortedIds = [];
+  for (let lane = 0; lane < store.archiveColumns.length; lane++) {
+    const files = store.columnFiles(lane);
+    assert.ok(files.length > 0, `lane ${lane} should be non-empty`);
+    allSortedIds.push(...files.map((i) => store.records[i].id));
+  }
+  assert.deepEqual([...allSortedIds].sort(), [...originalIds].sort());
+
+  // 2. V4.1FLASH with id v4-1flash0908 matches both V4.1FLASH and V4.1FLASH0908 at tier 0.
+  const v41Res = store.sortArchiveByModel({
+    id: "v4-1flash0908",
+    name: "V4.1FLASH",
+    provider: "deepseek",
+  });
+  assert.equal(v41Res.changed, true);
+  assert.equal(v41Res.matchCount, 6);
+  assert.deepEqual(
+    store.columnFiles(0).map((i) => store.records[i].id),
+    ["r2", "r6"],
+  );
+
+  // 3. GPT-ASTRA pulls works from 艺术 / 空间 + GPT 6.2 ASTRA from 音乐 into lane 0;
+  //    OPENAI-UNKNOWN into tier-2 provider lane; no non-OpenAI records leak into lane 0.
+  const gptRes = store.sortArchiveByModel({
+    id: "gpt-astra",
+    name: "GPT-ASTRA",
+    provider: "openai",
+  });
+  assert.equal(gptRes.changed, true);
+  assert.equal(gptRes.matchCount, 4);
+  assert.deepEqual(
+    store.columnFiles(0).map((i) => store.records[i].id),
+    ["r3", "r5", "r7"],
+  );
+  assert.deepEqual(
+    store.columnFiles(1).map((i) => store.records[i].id),
+    ["r13"],
+  );
+
+  // 4. HY4 matches multi-model string "HY4 / GROK-4" instead of returning 0 matches.
+  const hyRes = store.sortArchiveByModel({
+    id: "hy4",
+    name: "HY4",
+    provider: "tencent",
+  });
+  assert.equal(hyRes.changed, true);
+  assert.equal(hyRes.matchCount, 1);
+  assert.deepEqual(
+    store.columnFiles(0).map((i) => store.records[i].id),
+    ["r11"],
+  );
+
+  // 5. Updating record category during an active sort does not corrupt sorted lanes,
+  //    and snapshot re-ingestion stays valid.
+  const updateEv = store.updateArchiveRecord("r11", { category: "物理" });
+  assert.ok(updateEv);
+  assert.equal(updateEv.layoutChanged, false);
+  assert.deepEqual(
+    store.columnFiles(0).map((i) => store.records[i].id),
+    ["r11"],
+  );
+
+  // Restore original order and verify full round-trip cleanup.
+  const reset = store.sortArchiveByModel(null);
+  assert.equal(reset.changed, true);
+  assert.deepEqual(
+    store.records.map((r) => r.id),
+    originalIds,
+  );
+  assert.deepEqual([...store.archiveColumns], originalColumns);
+
+  // Snapshot re-ingest test with sorted snapshot.
+  store.sortArchiveByModel({ id: "gpt-astra", name: "GPT-ASTRA", provider: "openai" });
+  const roundtrip = store.setArchiveDataset(store.getArchiveDatasetSnapshot());
+  assert.deepEqual(roundtrip.columns, originalColumns);
+  assert.equal(store.getActiveModelSortId(), null);
+});
+
+test("model sort preserves custom categories order, prevents decimal-version Tier 1 leaks, ignores namespaced id tokens, and prunes emptied columns", () => {
+  const store = createArchiveStore({
+    columns: ["艺术", "空间", "音乐"],
+    categories: ["音乐", "空间", "艺术"],
+    records: [
+      { id: "c1", title: "Flash4", en: "DSV4-FLASH", category: "艺术" },
+      { id: "c2", title: "Flash4.1", en: "DSV4.1-FLASH", category: "空间" },
+      { id: "c3", title: "Qwen3.8", en: "QWEN3.8", category: "音乐" },
+      { id: "c4", title: "GPT", en: "GPT-ASTRA", category: "空间" },
+      { id: "c5", title: "OpenAI Unk", en: "OPENAI-UNKNOWN", category: "音乐" },
+    ],
+  });
+  const initialCategories = [...store.categories];
+  assert.deepEqual(initialCategories, ["全部作品", "音乐", "空间", "艺术"]);
+
+  // 1. Decimal version DSV4.1-FLASH must NOT leak into DSV4-FLASH Tier 0/1.
+  store.sortArchiveByModel({ id: "dsv4-flash", name: "DSV4-FLASH", provider: "deepseek" });
+  assert.deepEqual(
+    store.columnFiles(0).map((i) => store.records[i].id),
+    ["c1"],
+  );
+  assert.deepEqual(
+    store.columnFiles(1).map((i) => store.records[i].id),
+    ["c2"],
+  );
+  // Distinct categories order stays intact during and after sorting.
+  assert.deepEqual([...store.categories], initialCategories);
+  assert.deepEqual(store.getArchiveDatasetSnapshot().columns, ["艺术", "空间", "音乐"]);
+  store.sortArchiveByModel(null);
+  assert.deepEqual([...store.categories], initialCategories);
+
+  // 2. Namespaced target.id like "openai/gpt-astra" must NOT pull OPENAI-UNKNOWN into Tier 1.
+  store.sortArchiveByModel({ id: "openai/gpt-astra", name: "GPT-ASTRA", provider: "openai" });
+  assert.deepEqual(
+    store.columnFiles(0).map((i) => store.records[i].id),
+    ["c4"],
+  );
+  assert.deepEqual(
+    store.columnFiles(1).map((i) => store.records[i].id),
+    ["c5"],
+  );
+
+  // 3. Updating a category that empties an old column prunes baseColumnsOrder cleanly.
+  store.sortArchiveByModel(null);
+  store.updateArchiveRecord("c1", { category: "空间" });
+  assert.deepEqual([...store.archiveColumns], ["空间", "音乐"]);
+  store.sortArchiveByModel({ id: "dsv4-flash", name: "DSV4-FLASH", provider: "deepseek" });
+  assert.equal(store.archiveColumns.length, 2);
 });

@@ -12,21 +12,21 @@
 
 | 编号 / 类别 | 状态 | 实际处置 |
 | --- | --- | --- |
-| P0-1 帧循环异常兜底 | **已修复（`6031517`）** | [main.ts](../src/main.ts) `frame()` 包裹 `try/catch/finally`，`requestAnimationFrame` 固定在 `finally` 续订，同类错误去重上报并在正常帧恢复后清零。 |
+| P0-1 帧循环异常兜底 | **已修复（`6031517`）** | `src/main.ts` `frame()` 包裹 `try/catch/finally`，`requestAnimationFrame` 固定在 `finally` 续订，同类错误去重上报并在正常帧恢复后清零。 |
 | P0-2 WebGL 上下文丢失恢复 | **已修复（`6031517`）** | [scene.ts](../src/scene.ts) 补齐 `webglcontextlost`（`preventDefault()`、暂停渲染、无底暖纸恢复提示与刷新按钮）及 `webglcontextrestored` 自动清理与状态失效；`getStats()` 暴露 `contextLost`。 |
-| P0-3 测试入口收口 | **已修复（`6031517`+本轮）** | 新增 [run-tests.mjs](../scripts/run-tests.mjs)、[check-url.mjs](../scripts/check-url.mjs) 与 [check-store.mjs](../scripts/check-store.mjs)，在 [package.json](../package.json) 接入 `test:unit`（19 项纯 Node 检查）、`test:data`（5 项）与 `test:browser`（ESM 探测 Playwright，按预览服/开发服隔离路由，[check-pwa.mjs](../scripts/check-pwa.mjs) 改空闲端口）。 |
-| P1-1 静置 7.5 s 后帧率反弹 | **已修复（`6031517`）** | [render-state.ts](../src/render-state.ts) 暴露 `isDirty`，[scene.ts](../src/scene.ts) 暴露 `isSettled`（`contextLost || (consecutiveReusedFrames >= 2 && !renderState.isDirty)`），[main.ts](../src/main.ts) `frameInterval()` 在 `isIdle || isSettled` 时均降频至 `≤15 fps`。 |
+| P0-3 测试入口收口 | **已修复（`6031517`+本轮）** | 新增 [run-tests.mjs](../scripts/run-tests.mjs)、[check-url.mjs](../scripts/check-url.mjs) 与 [check-store.mjs](../scripts/check-store.mjs)，在 [package.json](../package.json) 接入 `test:unit`（19 项纯 Node 检查）、`test:data`（5 项）与 `test:browser`（ESM 探测 Playwright，按预览服/开发服隔离路由，`scripts/check-pwa.mjs` 改空闲端口）。 |
+| P1-1 静置 7.5 s 后帧率反弹 | **已修复（`6031517`）** | [render-state.ts](../src/render-state.ts) 暴露 `isDirty`，[scene.ts](../src/scene.ts) 暴露 `isSettled`（`contextLost || (consecutiveReusedFrames >= 2 && !renderState.isDirty)`），`src/main.ts` `frameInterval()` 在 `isIdle || isSettled` 时均降频至 `≤15 fps`。 |
 | P1-2 重排 swap 帧缓存推迟 | **已修复（本轮）** | [scene.ts](../src/scene.ts) 将模型重排 `swap` 拆为三帧阶段（`swapStage 1 → 2 → 3`）：交换首帧只切状态与应用元数据覆盖，次帧释放旧缓存纹理，第三帧重绘并绑定 `1024×743` 卡面与贴纸，`finishRearrange()` 兜底中断一致性。 |
 | P1-3 `scene.ts` 模块拆分 | **大幅收敛（本轮）** | 从基线 7,929 行（`HEAD 6031517`）拆出 8 个零循环依赖领域模块（[scene-fields.ts](../src/scene-fields.ts)、[scene-underlight-shaders.ts](../src/scene-underlight-shaders.ts)、[scene-detail-meshes.ts](../src/scene-detail-meshes.ts)、[scene-detail-camera.ts](../src/scene-detail-camera.ts)、[scene-card-painting.ts](../src/scene-card-painting.ts)、[scene-materials.ts](../src/scene-materials.ts)、[scene-pointer.ts](../src/scene-pointer.ts)、[scene-render.ts](../src/scene-render.ts)），主文件缩减至 5,655 行（约 29%；`59c1d89` 后随相纸详情交互增至约 6,080 行）并保留全部 `check-rearrange.mjs` 实例契约；若需进一步把 `update()` 拆至 `≤2,000` 行可作为后续单独 PR。 |
 | P1-4 `data.ts` 工厂与场景注入 | **已修复（本轮）** | [data.ts](../src/data.ts) 新增 `createArchiveStore()` 工厂与 `ArchiveDataSource` 只读接口（默认导出委托至 `defaultArchiveStore` 保持兼容）；[archive-loop.ts](../src/archive-loop.ts) 与 `ArchiveScene` 全面改为注入 `ArchiveDataSource` 读取；新增 [check-store.mjs](../scripts/check-store.mjs) 隔离单测。 |
 | P1-5 URL/协议白名单收敛 | **已修复（`6031517`）** | 新建 [url.ts](../src/url.ts) 收敛全仓 URL/协议白名单并修复 `scene.ts` 放行任意 `data:` 与非法 URL 误增 `cardPhotoSeq` 缺口，附 [check-url.mjs](../scripts/check-url.mjs) 单测。 |
-| P1-6 票数面板收拢焦点 | **已修复（`b1b7dc0`）** | [model-votes-panel.ts](../src/model-votes-panel.ts) 收拢统一回焦面板栏 `bar`，不可聚焦时退回场景。 |
-| P1-7 减少动态效果实时联动 | **已修复（`6031517`）** | [main.ts](../src/main.ts) 记录 `motionCustom`（历史自动保存迁移为跟随系统，保留显式 `reduced`/`custom`），实时响应系统 `prefers-reduced-motion` `change`。 |
+| P1-6 票数面板收拢焦点 | **已修复（`b1b7dc0`）** | `src/model-votes-panel.ts` 收拢统一回焦面板栏 `bar`，不可聚焦时退回场景。 |
+| P1-7 减少动态效果实时联动 | **已修复（`6031517`）** | `src/main.ts` 记录 `motionCustom`（历史自动保存迁移为跟随系统，保留显式 `reduced`/`custom`），实时响应系统 `prefers-reduced-motion` `change`。 |
 | P1-8 无障碍可见性与触控目标 | **已修复（`6031517`）** | 补齐 `.three-scene:focus-visible`、`.search-field:focus-within`、画布动态 `aria-label`、`#result-count` `aria-live="polite"` 与触屏 `44px` 命中区（手机横屏票数行保留 `34px` 避让底栏）。 |
-| P1-9 Cloudflare 全量减黑名单 | **已修复（本轮）** | [package-cloudflare.mjs](../scripts/package-cloudflare.mjs) 改为遍历 `dist/` 全量减显式黑名单并执行 `dist − packaged === blacklist` 差集校验，输出 `releaseFiles` 供 [check-cloudflare-deployment.mjs](../scripts/check-cloudflare-deployment.mjs) 校验。 |
-| P1-10 PWA 缓存分层 | **已修复（本轮）** | [build-pwa.mjs](../scripts/build-pwa.mjs) 与 [pwa-worker.js](../scripts/pwa-worker.js) 预缓存收敛为核心文件（≤ 120 个），MiSans `.woff2` 与 `/assets/covers/*` 转为运行时按需缓存；[check-pwa-redirect.mjs](../scripts/check-pwa-redirect.mjs) 新增分层断网单测。 |
+| P1-9 Cloudflare 全量减黑名单 | **已修复（本轮）** | `scripts/package-cloudflare.mjs` 改为遍历 `dist/` 全量减显式黑名单并执行 `dist − packaged === blacklist` 差集校验，输出 `releaseFiles` 供 `scripts/check-cloudflare-deployment.mjs` 校验。 |
+| P1-10 PWA 缓存分层 | **已修复（本轮）** | `scripts/build-pwa.mjs` 与 `scripts/pwa-worker.js` 预缓存收敛为核心文件（≤ 120 个），MiSans `.woff2` 与 `/assets/covers/*` 转为运行时按需缓存；`scripts/check-pwa-redirect.mjs` 新增分层断网单测。 |
 | P1-11 Vendor 拆包与不可变缓存 | **部分修复（`6031517`）** | [vite.config.ts](../vite.config.ts) 拆分 `three` vendor chunk；双端部署与 SW 为带哈希 JS/CSS 补齐 `immutable` 缓存头与校验，修复 `CF_PAGES=1` 二次构建残留与 `vercel.json` 失效正则；为保持薄入口首屏暂未向 `index.html` 注入主包 `modulepreload`。 |
-| §5.4 文档归属与日志拆分 | **已修复（本轮）** | [DESIGN.md](DESIGN.md) 确立为动效参数唯一真相；[HANDOFF.md](HANDOFF.md) 瘦身为单屏操作手册并拆出 [CHANGELOG.md](CHANGELOG.md)；[DATA-INTEGRATION.md](DATA-INTEGRATION.md) 补齐 `?scene=`/`?source=pwa` 深链与重排说明；同步更新 [PWA.md](PWA.md) 与 [CLOUDFLARE-DEPLOYMENT.md](CLOUDFLARE-DEPLOYMENT.md)。 |
+| §5.4 文档归属与日志拆分 | **已修复（本轮）** | [DESIGN.md](DESIGN.md) 确立为动效参数唯一真相；[HANDOFF.md](HANDOFF.md) 瘦身为单屏操作手册并拆出 [CHANGELOG.md](CHANGELOG.md)；[DATA-INTEGRATION.md](DATA-INTEGRATION.md) 补齐 `?scene=`/`?source=pwa` 深链与重排说明；同步更新历史 `PWA.md` 与 `CLOUDFLARE-DEPLOYMENT.md`。 |
 | P2 死代码、重复实现与配置卫生 | **已清理（`6031517`）** | 删除 `src/code39.ts`、`scripts/analyze-reference-audio.mjs` 及 4 处死导出；合并 `CARD_BOUNDS` 与 `clamp01`；[tsconfig.json](../tsconfig.json) 开启 `noUnusedLocals`/`noUnusedParameters`；发行包剔除字体构建输入。 |
 
 ### 剩余低优先级改进项（可按需单列）
@@ -73,13 +73,13 @@
 
 问题是体量与耦合：`scene.ts` 7,926 行、`ArchiveScene` 单类约 218 个字段 / 97 个方法；`update()` 1,655 行、构造器 146 行、`load()` 394 行、`bindPointer` 410 行。类内约 30 处直接读 `data.ts` 的模块级 `records`，后果是「一个进程只能有一份数据、一个场景实例」，也无法在测试里构造小数据集。
 
-重复实现已产生语义漂移：URL/协议白名单至少 6 处（[data.ts:118](../src/data.ts#L118)、[data.ts:130](../src/data.ts#L130)、[main.ts:416](../src/main.ts#L416)、[main.ts:966](../src/main.ts#L966)、[data-source.ts:44](../src/data-source.ts#L44)、[scene.ts:4655](../src/scene.ts#L4655)），其中 `scene.ts` 放行任意 `data:`，另两处只放行 `data:image/`；`clamp01` / `smoothstep` 各两份；卡片包围盒在 [archive-visibility.ts:103](../src/archive-visibility.ts#L103) 与 [archive-draw-coverage.ts:30](../src/archive-draw-coverage.ts#L30) 逐字重复。
+重复实现已产生语义漂移：URL/协议白名单至少 6 处（[data.ts:118](../src/data.ts#L118)、[data.ts:130](../src/data.ts#L130)、`src/main.ts:416`、`src/main.ts:966`、[data-source.ts:44](../src/data-source.ts#L44)、[scene.ts:4655](../src/scene.ts#L4655)），其中 `scene.ts` 放行任意 `data:`，另两处只放行 `data:image/`；`clamp01` / `smoothstep` 各两份；卡片包围盒在 [archive-visibility.ts:103](../src/archive-visibility.ts#L103) 与 [archive-draw-coverage.ts:30](../src/archive-draw-coverage.ts#L30) 逐字重复。
 
 ### 3.2 3D 渲染与性能（74）
 
 底子扎实：`RenderState` 的逐帧状态比对让静止画面跳过全部 GPU 绘制；实例网格共享同一份矩阵与灯光缓冲；着色器加载期 `compileAsync` 预热；四类画布缓存都有容量上限与 dispose 配对。
 
-缺口在「停帧的另一半」：绘制停了，CPU 仍以 60 Hz 跑完整 `update()`；`isIdle` 只在呼吸窗口（2.5–7.5 s）内为真，静置更久后帧率回到满速。[frame()](../src/main.ts#L1321-L1360) 没有 `try/catch` 且 `requestAnimationFrame` 在函数末尾，一次 `update()` 抛错就永久停在最后一帧；[scene.ts:2024](../src/scene.ts#L2024-L2033) 只监听 `webglcontextrestored`，没有 `webglcontextlost` + `preventDefault()`，按规范可能永不恢复。
+缺口在「停帧的另一半」：绘制停了，CPU 仍以 60 Hz 跑完整 `update()`；`isIdle` 只在呼吸窗口（2.5–7.5 s）内为真，静置更久后帧率回到满速。`src/main.ts#L1321-L1360`（`frame()`）没有 `try/catch` 且 `requestAnimationFrame` 在函数末尾，一次 `update()` 抛错就永久停在最后一帧；[scene.ts:2024](../src/scene.ts#L2024-L2033) 只监听 `webglcontextrestored`，没有 `webglcontextlost` + `preventDefault()`，按规范可能永不恢复。
 
 ### 3.3 交互与无障碍（71）
 
@@ -91,7 +91,7 @@
 
 `tsc && vite build && build-pwa` 三步可复现，GLB 内容哈希在 vite 配置、`index.html` preload 与运行时 `assetUrl` 三处一致，SW 版本哈希复算与 `pwa-build.json` 完全吻合。
 
-三处要处理：PWA 安装即预缓存 30.19 MiB（字体 23.33 MiB），把 `fonts.css` 753 条 `unicode-range` 的按需加载抵消；[package-cloudflare.mjs:11](../scripts/package-cloudflare.mjs#L11) 只按白名单打包而 Vercel 整包复制，新增同源文件会在 CF 包中静默消失；主包 1.29 MB 单 chunk、HTML 无 `modulepreload`、带哈希资源无 `immutable` 头。
+三处要处理：PWA 安装即预缓存 30.19 MiB（字体 23.33 MiB），把 `fonts.css` 753 条 `unicode-range` 的按需加载抵消；`scripts/package-cloudflare.mjs:11` 只按白名单打包而 Vercel 整包复制，新增同源文件会在 CF 包中静默消失；主包 1.29 MB 单 chunk、HTML 无 `modulepreload`、带哈希资源无 `immutable` 头。
 
 ### 3.5 文档一致性（75）
 
@@ -111,7 +111,7 @@
 
 | 编号 | 位置 | 问题 | 处理 |
 | --- | --- | --- | --- |
-| P0-1 | [main.ts:1321](../src/main.ts#L1321-L1360) | `frame()` 无 `try/catch`，rAF 在末尾；一次 `update()` 抛错即永久停帧（全文 9 处 `catch` 均在其他路径） | 函数体包 `try`，rAF 放 `finally`；同类错误只上报一次 |
+| P0-1 | `src/main.ts#L1321-L1360` | `frame()` 无 `try/catch`，rAF 在末尾；一次 `update()` 抛错即永久停帧（全文 9 处 `catch` 均在其他路径） | 函数体包 `try`，rAF 放 `finally`；同类错误只上报一次 |
 | P0-2 | [scene.ts:2024](../src/scene.ts#L2024-L2033) | 只监听 `webglcontextrestored`，无 `webglcontextlost` + `preventDefault()` | 补 lost 监听、置标志、挂起 rAF；restored 清标志并 invalidate；给 canvas 覆盖「上下文丢失，请刷新」提示 |
 | P0-3 | [package.json:11](../package.json#L11-L12) | 27 个 check 脚本仅 2 个有 npm 入口；8 个依赖未安装的 Playwright；3 个依赖被忽略的 `release/` | 新增 `test:unit` / `test:browser` / `test:data`；本地可 skip，CI 与 `--require-browser` 必须 fail |
 
@@ -119,16 +119,16 @@
 
 | 顺序 | 编号 | 位置 | 问题 | 处理方向 |
 | --- | --- | --- | --- | --- |
-| 1 | P1-1 | [main.ts:1317](../src/main.ts#L1317-L1318) | 静置 7.5 s 后 `isIdle` 变假，帧率 15→60 fps 空转 | 场景暴露「已停帧」信号（连续复用帧数 / 最近无绘制）供帧率调节器使用 |
+| 1 | P1-1 | `src/main.ts#L1317-L1318` | 静置 7.5 s 后 `isIdle` 变假，帧率 15→60 fps 空转 | 场景暴露「已停帧」信号（连续复用帧数 / 最近无绘制）供帧率调节器使用 |
 | 2 | P1-2 | [scene.ts:6099](../src/scene.ts#L6099-L6106)（未提交） | 重排 swap 那一帧同步清空 4 类缓存并重画 1024×743 全幅卡面 | swap 帧只切状态，缓存清空与重画推迟 1–2 帧；**必须在 P1-3 拆分之前完成** |
 | 3 | P1-3 | [scene.ts:1](../src/scene.ts) | 7,926 行单类，占源码 40% | 按内聚拆：card-painting / detail-camera / pointer-input / render-pipeline / archive-rearrange；`archive-loop.ts` 是样板 |
 | 4 | P1-4 | [scene.ts:47](../src/scene.ts#L47) | 渲染层直读 `data.ts` 全局单例 | 构造时注入只读数据访问器；`data.ts` 改 `createArchiveStore()` 工厂 |
 | 5 | P1-5 | 6 处白名单（见 §3.1） | URL/协议白名单语义已分叉，`scene.ts:4655` 放行任意 `data:` | 新建 `src/url.ts`，先定义 `data:image/*` / `blob:` 边界再收敛，附单测 |
-| 6 | P1-6 | [model-votes-panel.ts:592](../src/model-votes-panel.ts#L592-L599)（未提交） | 面板收拢时 `blur()` 把焦点丢到 body，点击模型行即触发，随后 Enter 误进详情 | 收拢一律把焦点交给面板栏 `bar`；仅其不可聚焦时才回退 `#three-scene` |
-| 7 | P1-7 | [main.ts:299](../src/main.ts#L299-L306) | 减少动态效果只在首次访问读一次系统设置 | 记录「是否显式自定义」；未自定义时每次启动以系统值为准，并监听 `matchMedia` change |
-| 8 | P1-8 | [style.css:223](../src/style.css#L223) / [:432](../src/style.css#L432)、[main.ts:1155](../src/main.ts#L1155)、[responsive.css:139](../src/responsive.css#L139) | 无障碍可见性：输入框无焦点环、3D 主交互面无指示且 aria-label 不随模式更新、检索结果无 live 区、触屏 40/34 px 低于 44 px | 四项一起修，纳为 WCAG 2.4.7 / 2.5.8 专项 |
-| 9 | P1-9 | [package-cloudflare.mjs:11](../scripts/package-cloudflare.mjs#L11) | CF 白名单 vs Vercel 整包复制 | 改为「dist 全量减黑名单」并做差集校验；**必须先于 P1-10** |
-| 10 | P1-10 | [build-pwa.mjs:9](../scripts/build-pwa.mjs#L9-L15) | 预缓存 30.19 MiB、890 文件，字体按需分片被抵消 | 预缓存与发布清单拆成两个产物；字体/封面转运行时缓存 |
+| 6 | P1-6 | `src/model-votes-panel.ts#L592-L599`（未提交） | 面板收拢时 `blur()` 把焦点丢到 body，点击模型行即触发，随后 Enter 误进详情 | 收拢一律把焦点交给面板栏 `bar`；仅其不可聚焦时才回退 `#three-scene` |
+| 7 | P1-7 | `src/main.ts#L299-L306` | 减少动态效果只在首次访问读一次系统设置 | 记录「是否显式自定义」；未自定义时每次启动以系统值为准，并监听 `matchMedia` change |
+| 8 | P1-8 | `src/style.css:223` / `432`、`src/main.ts:1155`、`src/responsive.css:139` | 无障碍可见性：输入框无焦点环、3D 主交互面无指示且 aria-label 不随模式更新、检索结果无 live 区、触屏 40/34 px 低于 44 px | 四项一起修，纳为 WCAG 2.4.7 / 2.5.8 专项 |
+| 9 | P1-9 | `scripts/package-cloudflare.mjs:11` | CF 白名单 vs Vercel 整包复制 | 改为「dist 全量减黑名单」并做差集校验；**必须先于 P1-10** |
+| 10 | P1-10 | `scripts/build-pwa.mjs#L9-L15` | 预缓存 30.19 MiB、890 文件，字体按需分片被抵消 | 预缓存与发布清单拆成两个产物；字体/封面转运行时缓存 |
 | 11 | P1-11 | [vite.config.ts:22](../vite.config.ts#L22-L25) | 单 chunk 1.29 MB、无 vendor 拆包、无 `modulepreload`、带哈希 js/css 无 `immutable` | `manualChunks` 拆 three/addons；注入主包 preload；immutable 只给 `-[hash].(js|css)` 与带哈希 GLB |
 
 ### 4.3 P2（清理与打磨）

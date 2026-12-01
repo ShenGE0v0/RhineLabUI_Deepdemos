@@ -1,8 +1,8 @@
 // Each identifier also names a local SVG in public/assets/model-providers.
 // Match model families rather than release numbers, including the archive's aliases.
 const modelProviders = [
-  ["deepseek", /^(?:deep-?seek|ds-?v(?=\d)|ds-fv(?=-|$)|v[34](?:-\d+)?-?(?:flash|pro)(?=\d|[-:]|$)|深度求索)/],
-  ["openai", /^(?:openai(?=$|-(?:gpt|o\d))|gpt(?=\d|[-:]|$)|chatgpt|o[1345](?=[-:]|$)|codex|sora(?=\d|[-:]|$)|dall-?e|whisper)/],
+  ["deepseek", /^(?:deep-?seek|ds-?v(?=\d)|ds-(?:fv|pro|unknown|r\d)(?=-|$)|v[34](?:-\d+)?-?(?:flash|pro)(?=\d|[-:]|$)|深度求索)/],
+  ["openai", /^(?:openai(?=$|-(?:gpt|o\d|unknown(?=-|$)))|gpt(?=\d|[-:]|$)|chatgpt|o[1345](?=[-:]|$)|codex|sora(?=\d|[-:]|$)|dall-?e|whisper)/],
   ["anthropic", /^(?:anthropic|claude|(?:fable|mythos|sonnet|opus|haiku)(?=-?\d))/],
   ["google", /^(?:google|deepmind|gemini|gemma|imagen|veo(?=\d|[-:]|$)|nano-?banana)/],
   ["xai", /^(?:x-?ai(?=[-:]|$)|grok(?=\d|[-:]|$))/],
@@ -44,13 +44,30 @@ export function modelProviderAssetPath(provider: ModelProvider) {
   return `assets/model-providers/${provider}.svg`;
 }
 
+function matchProviderSegment(part: string): ModelProvider | undefined {
+  const name = part.trim().replace(/[\s_.]+/g, "-");
+  if (!name) return undefined;
+  const provider = modelProviders.find(([, pattern]) => pattern.test(name));
+  return provider?.[0];
+}
+
 export function modelProvider(model: string): ModelProvider | undefined {
   const segments = model.trim().toLowerCase().split("/");
   // A family name takes precedence over a hosting or routing namespace.
   for (const part of [segments.at(-1), segments.at(-2)]) {
     if (!part) continue;
-    const name = part.trim().replace(/[\s_.]+/g, "-");
-    const provider = modelProviders.find(([, pattern]) => pattern.test(name));
-    if (provider) return provider[0];
+    const provider = matchProviderSegment(part);
+    if (provider) return provider;
   }
+}
+
+export function modelProvidersOf(model: string): ModelProvider[] {
+  const result: ModelProvider[] = [];
+  for (const part of model.trim().toLowerCase().split("/")) {
+    const provider = matchProviderSegment(part);
+    if (provider && !result.includes(provider)) {
+      result.push(provider);
+    }
+  }
+  return result;
 }

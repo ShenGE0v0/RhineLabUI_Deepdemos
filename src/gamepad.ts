@@ -102,23 +102,27 @@ const lastDispatched = new Map<string, number>();
 let frame = 0;
 let running = false;
 let waitForRelease = false;
+let activeConsumers = 0;
+
+function clearGamepadState() {
+  held.clear();
+  firstAt.clear();
+  lastDispatched.clear();
+}
 
 function poll(): void {
   frame = requestAnimationFrame(poll);
   if (document.hidden || !document.hasFocus()) {
     waitForRelease = true;
-    held.clear();
-    firstAt.clear();
-    lastDispatched.clear();
+    clearGamepadState();
     return;
   }
   const pad = currentPad();
   if (!pad) {
-    held.clear();
-    firstAt.clear();
-    lastDispatched.clear();
+    clearGamepadState();
     running = false;
     cancelAnimationFrame(frame);
+    frame = 0;
     return;
   }
   const pressed = keysFor(pad);
@@ -154,23 +158,44 @@ function poll(): void {
 }
 
 function start(): void {
-  if (running || !currentPad()) return;
+  if (running || activeConsumers <= 0 || !currentPad()) return;
   running = true;
   poll();
 }
 
-let enabled = false;
-export function enableGamepad(): void {
-  if (enabled) return;
-  enabled = true;
-  if (typeof navigator === "undefined" || !("getGamepads" in navigator)) return;
+const onConnected = () => {
   start();
-  window.addEventListener("gamepadconnected", () => {
+};
+
+const onDisconnected = () => {
+  clearGamepadState();
+};
+
+export function enableGamepad(): () => void {
+  if (typeof navigator === "undefined" || !("getGamepads" in navigator)) {
+    return () => {};
+  }
+  activeConsumers++;
+  if (activeConsumers === 1) {
     start();
-  });
-  window.addEventListener("gamepaddisconnected", () => {
-    held.clear();
-    firstAt.clear();
-    lastDispatched.clear();
-  });
+    window.addEventListener("gamepadconnected", onConnected);
+    window.addEventListener("gamepaddisconnected", onDisconnected);
+  }
+  let cleaned = false;
+  return () => {
+    if (cleaned) return;
+    cleaned = true;
+    activeConsumers = Math.max(0, activeConsumers - 1);
+    if (activeConsumers === 0) {
+      window.removeEventListener("gamepadconnected", onConnected);
+      window.removeEventListener("gamepaddisconnected", onDisconnected);
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      running = false;
+      waitForRelease = false;
+      clearGamepadState();
+    }
+  };
 }

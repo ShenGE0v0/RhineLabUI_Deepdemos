@@ -22,7 +22,7 @@ for (const name of packages) {
     const source = name === 'original' ? '' : resolve(output, name, 'package', name === 'dsrkafuu' ? `lib/Normal/MiSans-${label}.min.css` : `misans/misans-${label.toLowerCase()}/result.css`);
     const originalDirectory = process.env.BASELINE_FONT_DIR || '.tools/issues-before/fonts';
     const faces = name === 'original' ? [{file:resolve(originalDirectory,`MiSans-${label}.woff2`),range:'U+0-10FFFF'}] : [...(await readFile(source,'utf8')).matchAll(/@font-face\s*\{([^}]+)\}/g)].map(([,body])=>({
-      file:resolve(dirname(source),body.match(/url\(['"]?([^'"\)]+)['"]?\)/)[1]),
+      file:resolve(dirname(source),body.match(/url\(['"]?([^'")]+)['"]?\)/)[1]),
       range:body.match(/unicode-range:([^;}]*)/i)[1],
     }));
     for (const face of faces) {

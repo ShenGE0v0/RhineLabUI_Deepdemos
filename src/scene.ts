@@ -658,6 +658,8 @@ export class ArchiveScene {
     disposeThreeTree(this.scene);
     this.overviewBadgeTexture?.dispose();
     this.overviewBadgeTexture = undefined;
+    this.labelTexture?.dispose();
+    this.labelTexture = undefined;
     for (const entry of this.overviewHeaderCache.values()) {
       entry.texture.dispose();
     }
@@ -846,7 +848,7 @@ export class ArchiveScene {
       await compileQuality(1);
       await compileQuality(0.5);
       this.outgoingPrewarm = [front, back];
-    } catch (error) {
+    } catch {
       for (const prewarm of [front, back]) {
         this.appearance.dispose(prewarm);
         prewarm.clear();
@@ -1330,6 +1332,7 @@ export class ArchiveScene {
     private readonly deferSelectionPulse = false,
     private readonly lightingLook: LightingLook = "baseline",
     private readonly data: ArchiveDataSource = defaultArchiveStore,
+    private readonly resolveAssetUrl: (path: string) => string = publicAsset,
   ) {
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -1337,11 +1340,16 @@ export class ArchiveScene {
       powerPreference: "high-performance",
     });
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
+    const initW = Math.max(1, container.clientWidth);
+    const initH = Math.max(1, container.clientHeight);
+    const rect = container.getBoundingClientRect();
+    const viewW = rect.width > 0 ? rect.width : initW;
+    const viewH = rect.height > 0 ? rect.height : initH;
     this.renderer.setPixelRatio(
       Math.min(devicePixelRatio, 1.5) *
-        Math.min(innerWidth / 1920, innerHeight / 1080),
+        Math.min(viewW / 1920, viewH / 1080),
     );
-    this.renderer.setSize(container.clientWidth, container.clientHeight);
+    this.renderer.setSize(initW, initH);
     this.renderer.info.autoReset = false;
     this.renderer.shadowMap.enabled = true;
     // All composer passes see the same geometry within one application frame.
@@ -1481,7 +1489,7 @@ export class ArchiveScene {
     this.composer.addPass(this.smaa);
     this.composer.addPass(
       new UnrealBloomPass(
-        new THREE.Vector2(container.clientWidth, container.clientHeight),
+        new THREE.Vector2(initW, initH),
         0.18,
         0.5,
         0.88,
@@ -1490,7 +1498,7 @@ export class ArchiveScene {
     this.composer.addPass(new OutputPass());
     this.bindPointer();
   }
-  async load(assetUrl = publicAsset("assets/archive-cassette.glb")) {
+  async load(assetUrl = this.resolveAssetUrl("assets/archive-cassette.glb")) {
     // The label mark and the model download share one wait: decoding the tiny
     // SVG before the multi-hundred-KB GLB used to be pure added latency.
     this.labelMark.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(labelMarkSvg)}`;
@@ -1501,6 +1509,7 @@ export class ArchiveScene {
         .catch((error) => console.warn("[label] mark decode failed", error)),
       loadGltfWithRetry(assetUrl),
     ]);
+    if (this.disposed) return;
     gltf.scene.updateMatrixWorld(true);
     const normalized = normalizeArchiveScene(gltf.scene);
     const meshes: THREE.Mesh[] = [];
@@ -1699,6 +1708,7 @@ export class ArchiveScene {
     this.scene.add(this.model);
     this.model.position.copy(this.cellPosition(this.selectedCell));
     await this.prewarmOutgoingPrograms();
+    if (this.disposed) return;
     this.loaded = true;
     this.redrawDetailSticker();
     this.flushDetailCover();
@@ -3747,7 +3757,9 @@ export class ArchiveScene {
     if (!safeSrc) return;
     const token = ++this.cardPhotoSeq;
     this.cardPhotoTokens.set(target, token);
-    const resolved = isDirectCoverUrl(safeSrc) ? safeSrc : publicAsset(safeSrc);
+    const resolved = isDirectCoverUrl(safeSrc)
+      ? safeSrc
+      : this.resolveAssetUrl(safeSrc);
     this.cardPhotoSrc.set(target, resolved);
     this.cardPhotos.set(target, null);
     const img = new Image();
@@ -3881,7 +3893,7 @@ export class ArchiveScene {
         this.renderState.invalidate();
       }
     };
-    image.src = publicAsset(modelProviderAssetPath(provider));
+    image.src = this.resolveAssetUrl(modelProviderAssetPath(provider));
   }
 
   private drawOverviewHeading(
@@ -4286,8 +4298,8 @@ export class ArchiveScene {
   resize() {
     this.cachedCanvasRect = null;
     this.renderState.invalidate();
-    const w = this.container.clientWidth,
-      h = this.container.clientHeight;
+    const w = Math.max(1, this.container.clientWidth),
+      h = Math.max(1, this.container.clientHeight);
     const pixelBudget = this.superPerformance
       ? 921_600
       : this.useCleanEcoBudget

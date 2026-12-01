@@ -4,18 +4,20 @@
 
 ## 本地运行
 
-使用 Node.js 20.19+（20.x）或 22.12+，浏览器需支持 WebGL 2。
+使用 Node.js `>=24.0.0` 与 pnpm `>=10.0.0`，浏览器需支持 WebGL 2。
 
 ```sh
-npm ci
-npm run dev
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
 未接入数据时显示「暂无档案」，不启动三维场景。若本机存在 Git 忽略的 `.local-test-data/deepdemos/archives.json`，开发服会自动加载测试数据，并在浏览器标题标明「本地测试数据」。本地封面也仅由开发中间件提供。新克隆没有本地数据时可正常启动与构建。
 
-## 接入数据
+## 组件接入与独立预览
 
-在入口脚本前设置 `window.__DEEPDEMOS_DATA__`，或访问 `/?data=/api/demos.json`。也可在空页面调用：
+主包入口 [src/index.ts](src/index.ts) 导出纯受控 React 18 组件 `<ArchiveShowcase />`（接收 `records` / `columns` / `categories` / `modelVotes` / `coverResolver` / `resolveAssetUrl` 及受控状态与回调），UI 基础控件统一经 [src/components/ui/](src/components/ui/index.ts) 接入 JetBrains Ring UI 7（`@jetbrains/ring-ui-built`），并搭配禁用 Preflight 的 Tailwind CSS 4 与 CSS Modules 保持无底暖纸视觉与宿主样式隔离。
+
+独立预览壳 [src/preview/PreviewApp.tsx](src/preview/PreviewApp.tsx) 支持在入口脚本前设置 `window.__DEEPDEMOS_DATA__`，或访问 `/?data=/api/demos.json`。也可在空页面调用：
 
 ```js
 await rhine.loadData("/api/demos.json");
@@ -28,22 +30,28 @@ await rhine.loadData("/api/demos.json");
 
 ## 本地临时测试数据
 
-抓取数据、原四十份档案备份、TXT 和封面仅在 `.local-test-data/`，不得提交或发布。`npm run sync:deepdemos` 只写本地目录；已有四十份参考数据时更新同一批槽位，没有参考时仅生成完整目录，不伪造默认数据。
+抓取数据、原四十份档案备份、TXT 和封面仅在 `.local-test-data/`，不得提交或发布。`pnpm sync:deepdemos` 只写本地目录；已有四十份参考数据时更新同一批槽位，没有参考时仅生成完整目录，不伪造默认数据。
 
 完整测试目录入口为 `/?scene=archive&data=/__local-test-data/catalogue.json`。操作说明见 [本地测试数据](content/README.md)。测试脚本中的合成夹具使用 `example.test` 和虚构记录，不是业务数据，也不打入网页。
 
 ## 构建与验证
 
 ```sh
-npm run test:unit
-npm run test:data
-npm run build
-npm run preview
+pnpm typecheck
+pnpm lint
+pnpm check:ui
+pnpm test
+pnpm test:unit
+pnpm test:data
+pnpm build
+pnpm preview
 ```
 
-生产构建与预览没有本地数据接口，默认显示空状态。构建会拒绝非空 `content/archives.json` 和公开目录中的业务数据残留。Cloudflare Pages 使用 `npm run build:cloudflare`，详见 [部署说明](docs/CLOUDFLARE-DEPLOYMENT.md)。
+生产构建与预览没有本地数据接口，默认显示空状态。构建会拒绝非空 `content/archives.json` 和公开目录中的业务数据残留。
 
 开发约束见 [AGENTS](docs/AGENTS.md)，源码与验证路由见 [HANDOFF](docs/HANDOFF.md)，设计规范见 [DESIGN](docs/DESIGN.md)。
+
+生产构建会自动裁剪未引用的字体分片、构建元数据及重复模型；使用中的 MiSans 常规、半粗、粗体完整字库保留。仓库字体源文件保留原字节，优化针对发布目录。
 
 ## 许可与署名
 

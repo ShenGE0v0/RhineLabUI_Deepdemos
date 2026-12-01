@@ -10,7 +10,7 @@ updates.scalar(4,.1+1e-10);assert.equal(updates.commit(),false);assert.equal(att
 updates.scalar(34,.5);updates.set(40,[1,2,3]);updates.commit();
 assert.deepEqual(attribute.updateRanges,[{start:4,count:1},{start:34,count:9}], 'Preserve ranges pending before a render');
 const state=new RenderState();
-const sample=(...values)=>{state.begin();for(const value of values)typeof value==='number'?state.floats(value):state.add(value);return state.end();};
+const sample=(...values)=>{state.begin();for(const value of values){if(typeof value==='number'){state.floats(value);}else{state.add(value);}}return state.end();};
 assert.equal(sample(1,.1,'texture',undefined),true);
 assert.equal(sample(1,.1+1e-10,'texture',undefined),false);
 assert.equal(sample(1,.100001,'texture',undefined),true);

@@ -117,14 +117,6 @@ try {
   await expand.tap();
   await cassetteClearsSheet();
   assert.equal(await page.locator("#mobile-sheet-copy").isVisible(), false);
-  const updateNotice = page.locator("#pwa-update-notice");
-  await updateNotice.evaluate((el) => { el.hidden = false; });
-  const sourceHit = await page.locator("#mobile-sheet-source").evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-  });
-  assert.equal(sourceHit, true, "PWA update prompt leaves the archive link tappable");
-  await updateNotice.evaluate((el) => { el.hidden = true; });
   for (const [tw, th] of [[768, 1024], [1024, 1366]]) {
     await resize(tw, th);
     await cassetteClearsSheet();

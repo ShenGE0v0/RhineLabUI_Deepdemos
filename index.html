@@ -2,75 +2,188 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
     <meta name="theme-color" content="#f3eee5" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="DeepDemos" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <meta
       name="description"
       content="DeepDemos — AI Demo Archive. AI 全民制作人 · AI 网页 Demo 作品集。"
     />
     <title>DEEPDEMOS · AI DEMO ARCHIVE</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <!--
-      The first screen is static HTML plus this one small stylesheet, so the
-      entry state is painted without waiting for the app bundle or style.css.
-      main.ts finds these nodes again and takes the same #loading over.
-    -->
-    <link rel="stylesheet" href="/src/startup.css" />
-    <noscript><style>#loading { display: none; }</style></noscript>
-    <script>
-      window.addEventListener("error", (event) => {
-        const script = event.target;
-        if (!(script instanceof HTMLScriptElement) || !script.hasAttribute("data-startup-entry")) return;
-        const reconnect = () => {
-          const loading = document.querySelector("#loading");
-          const button = loading?.querySelector(".entry-start");
-          if (!button) return;
-          loading.dataset.entry = "error";
-          const label = loading.querySelector(":scope > span");
-          const status = loading.querySelector(".entry-status");
-          if (label) label.textContent = "CONNECTION INTERRUPTED";
-          if (status) status.textContent = "档案终端未能载入。";
-          button.textContent = "重新连接 →";
-          button.disabled = false;
-          button.addEventListener("click", () => location.reload(), { once: true });
-          button.focus({ preventScroll: true });
-        };
-        if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", reconnect, { once: true });
-        else reconnect();
-      }, true);
-    </script>
-    <script type="module" src="/src/startup-shell.ts" data-startup-entry></script>
+    <style>
+      #loading {
+        position: fixed;
+        inset: 0;
+        background: #f3eee5;
+        color: #171410;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        z-index: 50;
+        font-family:
+          "MiSans", "Mi Sans", "PingFang SC", "Microsoft YaHei", system-ui,
+          sans-serif;
+        font-synthesis: none;
+        line-height: 1.25;
+        padding: env(safe-area-inset-top) max(20px, env(safe-area-inset-right))
+          env(safe-area-inset-bottom) max(20px, env(safe-area-inset-left));
+      }
+      #loading[hidden] {
+        display: none;
+      }
+      #loading .loading-mark {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 44px;
+        text-align: center;
+        user-select: none;
+      }
+      #loading .loading-wordmark {
+        font-size: 40px;
+        font-weight: 700;
+        letter-spacing: 0.24em;
+        padding-left: 0.24em;
+        line-height: 1;
+      }
+      #loading .loading-subtitle {
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.36em;
+        padding-left: 0.36em;
+        line-height: 1;
+        color: #7a7265;
+      }
+      #loading > span {
+        font-size: 11px;
+        letter-spacing: 2px;
+        color: #888277;
+      }
+      #loading > i {
+        width: 180px;
+        height: 1px;
+        background: #bab3a5;
+        position: relative;
+        margin-top: 20px;
+        overflow: hidden;
+        display: block;
+      }
+      #loading[data-entry="error"] > i {
+        display: none;
+      }
+      #loading .entry-controls {
+        display: flex;
+        align-items: center;
+        flex-direction: column;
+        margin-top: 32px;
+        text-align: center;
+      }
+      #loading .entry-start {
+        min-height: 48px;
+        padding: 8px 24px;
+        border: 0;
+        border-block: 1px solid #969183;
+        background: transparent;
+        color: #888277;
+        font: inherit;
+        font-size: 16px;
+        letter-spacing: 2px;
+        cursor: wait;
+      }
+      #loading .entry-start:enabled {
+        color: #171410;
+        cursor: pointer;
+      }
+      #loading .entry-status {
+        font-size: 12px;
+        color: #777468;
+        line-height: 1.8;
+        margin: 14px 0 0;
+      }
+      #loading .error-state {
+        width: min(700px, calc(100% - 40px));
+        text-align: center;
+      }
+    </style>
   </head>
   <body>
-    <main id="viewport">
-      <div id="stage" inert></div>
+    <div id="root"></div>
+    <div
+      id="loading"
+      class="loading"
+      role="dialog"
+      aria-modal="true"
+      aria-label="进入 DeepDemos 档案终端"
+      data-entry="loading"
+    >
       <div
-        id="loading"
-        class="loading"
-        role="dialog"
-        aria-modal="true"
-        aria-label="进入 DeepDemos 档案终端"
+        class="loading-mark"
+        role="img"
+        aria-label="DeepDemos — AI Demo Archive"
       >
-        <div class="loading-mark" role="img" aria-label="DeepDemos — AI Demo Archive">
-          <span class="loading-wordmark">DEEPDEMOS</span>
-          <span class="loading-subtitle">AI DEMO ARCHIVE</span>
-        </div>
-        <span>CONNECTING TO DEEPDEMOS</span>
-        <i aria-hidden="true"></i>
-        <div class="entry-controls">
-          <button class="entry-start" type="button" disabled>正在准备终端…</button>
-          <p class="entry-status" role="status">资源就绪后即可进入</p>
-        </div>
+        <span class="loading-wordmark">DEEPDEMOS</span>
+        <span class="loading-subtitle">AI DEMO ARCHIVE</span>
       </div>
-    </main>
+      <span>CONNECTING TO DEEPDEMOS</span>
+      <i aria-hidden="true"></i>
+      <div class="entry-controls">
+        <button class="entry-start" type="button" disabled>
+          正在准备终端…
+        </button>
+        <p class="entry-status" role="status">资源就绪后即可进入</p>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var loading = document.getElementById("loading");
+        if (!loading) return;
+        if (new URLSearchParams(location.search).has("scene")) {
+          var controls = loading.querySelector(".entry-controls");
+          if (controls) controls.style.visibility = "hidden";
+        }
+        window.__rhineBootFail = function (reason) {
+          if (window.__RHINE_BOOTED__) return;
+          var root = document.getElementById("loading");
+          if (!root) return;
+          root.hidden = false;
+          root.setAttribute("data-entry", "error");
+          root.setAttribute("aria-labelledby", "startup-error-title");
+          root.setAttribute("aria-describedby", "startup-error-help");
+          var text = reason ? String(reason) : "主模块脚本加载失败";
+          root.innerHTML =
+            '<i hidden aria-hidden="true"></i>' +
+            '<div class="error-state">' +
+            '<strong id="startup-error-title">CONNECTION INTERRUPTED</strong>' +
+            '<p id="startup-error-help">档案终端未能载入。请检查网络和浏览器硬件加速设置，然后重新连接。</p>' +
+            '<p class="error-detail"></p>' +
+            '<button class="entry-start" type="button">RECONNECT →</button>' +
+            "</div>";
+          var detail = root.querySelector(".error-detail");
+          if (detail) detail.textContent = text;
+          var btn = root.querySelector(".entry-start");
+          if (btn) {
+            btn.addEventListener("click", function () {
+              location.reload();
+            });
+            btn.focus({ preventScroll: true });
+          }
+        };
+      })();
+    </script>
+    <script
+      type="module"
+      src="/src/main.tsx"
+      onerror="window.__rhineBootFail && window.__rhineBootFail('脚本加载失败')"
+    ></script>
     <noscript>
-      <p style="padding: 24px; font: 16px/1.8 system-ui, sans-serif">DEEPDEMOS 需要启用 JavaScript 才能进入档案终端。</p>
+      <p style="padding: 24px; font: 16px/1.8 system-ui, sans-serif">
+        DEEPDEMOS 需要启用 JavaScript 才能进入档案终端。
+      </p>
     </noscript>
   </body>
 </html>

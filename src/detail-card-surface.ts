@@ -1465,7 +1465,7 @@ export function drawDetailUnderlayCard(
     descent: 7,
     width: c.measureText(hostText).width,
     scrollable: false,
-    paragraphId: paragraphSeq++,
+    paragraphId: paragraphSeq,
   });
 
   const normSelection = normalizeTextSelection(state.selection, lines);

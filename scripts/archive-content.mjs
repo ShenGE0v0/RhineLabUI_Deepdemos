@@ -20,6 +20,7 @@ export function localCoverPath(cover) {
   const path = decodeURIComponent(cover.trim());
   if (
     path.startsWith("/") ||
+    // eslint-disable-next-line no-control-regex
     /[\\?#%\x00-\x1f]/.test(path) ||
     path
       .split("/")

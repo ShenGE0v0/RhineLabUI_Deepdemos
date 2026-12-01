@@ -1,6 +1,6 @@
 import { archiveTestFixture } from "./archive-test-fixture.mjs";
 import assert from "node:assert/strict";
-import { readFile, stat, mkdtemp, mkdir, writeFile, copyFile, rm } from "node:fs/promises";
+import { readFile, mkdtemp, mkdir, writeFile, copyFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,7 +8,6 @@ import vm from "node:vm";
 import { test } from "node:test";
 import {
   loadContent,
-  localCoverPath,
   validateContent,
   archiveText,
 } from "./archive-content.mjs";
@@ -112,10 +111,12 @@ test("local test defaults defer to a later host alias and builds reject legacy p
     assert.equal(document.title, "Archive");
   } finally {
     const absolute = resolve(temporary);
-    if (!absolute.startsWith(resolve(tmpdir()) + sep) || !absolute.includes("rhine-local-data-check-")) {
-      throw new Error("Unexpected test directory");
+    if (
+      absolute.startsWith(resolve(tmpdir()) + sep) &&
+      absolute.includes("rhine-local-data-check-")
+    ) {
+      await rm(absolute, { recursive: true, force: true });
     }
-    await rm(absolute, { recursive: true, force: true });
   }
 });
 

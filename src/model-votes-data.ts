@@ -35,6 +35,7 @@ export type ModelVoteBootstrapSource =
 
 type ModelVoteListener = (entries: ModelVoteEntry[]) => void;
 
+// eslint-disable-next-line no-control-regex
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]+/g;
 const DEFAULT_PROVIDER_LABEL = "未标厂商";
 

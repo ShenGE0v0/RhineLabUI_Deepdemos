@@ -18,8 +18,7 @@ const report = { channel, version: browser.version(), checks: [] };
 
 try {
   for (const [failedScript, buttonSelector] of [
-    [/\/(?:src\/startup-shell\.ts|assets\/index-[^/]+\.js)$/, '#loading .entry-start'],
-    [/\/(?:src\/main\.ts|assets\/main-[^/]+\.js)$/, '#loading .error-state button'],
+    [/\/(?:src\/main\.tsx|assets\/index-[^/]+\.js)$/, '#loading .entry-start'],
   ]) {
     const context = await browser.newContext({ serviceWorkers: 'block' });
     try {

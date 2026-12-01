@@ -17,14 +17,14 @@ for (const [weight,label] of [[300,'light'],[400,'regular'],[600,'demibold'],[70
   const upstream = await readFile(sheet,'utf8');
   await mkdir(resolve(destination,label),{recursive:true});
   for (const [,body] of upstream.matchAll(/@font-face\s*\{([^}]+)\}/g)) {
-    const url = body.match(/url\(['"]?([^'"\)]+)['"]?\)/)[1];
+    const url = body.match(/url\(['"]?([^'")]+)['"]?\)/)[1];
     const range = body.match(/unicode-range:([^;}]*)/i)[1];
     const file = basename(url);
     if (!/^\d+\.woff2$/.test(file)) throw Error(`Unexpected font file: ${file}`);
     const bytes = await readFile(resolve(dirname(sheet),file));
     await writeFile(resolve(destination,label,file),bytes);
     files.push({path:`${label}/${file}`,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')});
-    css += `@font-face{font-family:"MiSans";font-style:normal;font-weight:${weight};font-display:swap;src:url("/fonts/${version}/${label}/${file}") format("woff2");unicode-range:${range}}\n`;
+    if (weight !== 300) css += `@font-face{font-family:"MiSans";font-style:normal;font-weight:${weight};font-display:swap;src:url("/fonts/${version}/${label}/${file}") format("woff2");unicode-range:${range}}\n`;
   }
   await copyFile(sheet, resolve(destination,label,'upstream.css.txt'));
 }
@@ -35,6 +35,6 @@ await writeFile(resolve(destination,'source.json'),JSON.stringify({
   repository:'https://github.com/mobeicanyue/misans-webfont',
   archive:'https://registry.npmjs.org/misans-webfont/-/misans-webfont-4.3.1.tgz',
   integrity:`sha512-${expected}`,fontFilesModified:false,
-  cssChanges:'One MiSans family with 300/400/600/700 weights; remove local() so installed fonts cannot replace pinned files; use versioned same-origin URLs.',files,
+  cssChanges:'One MiSans family with complete 400/600/700 weights; unused Light CSS omitted; remove local() so installed fonts cannot replace pinned files; use versioned same-origin URLs.',files,
 },null,2)+'\n');
 console.log(`Vendored ${files.length} unchanged font shards, ${(files.reduce((n,f)=>n+f.bytes,0)/1048576).toFixed(2)} MiB.`);

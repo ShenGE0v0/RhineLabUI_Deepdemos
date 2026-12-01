@@ -1,5 +1,9 @@
 import content from "../content/archives.json" with { type: "json" };
-import { modelProvider, type ModelProvider } from "./model-provider.ts";
+import {
+  modelProvider,
+  modelProvidersOf,
+  type ModelProvider,
+} from "./model-provider.ts";
 import type { ModelVotePayload } from "./model-votes-data.ts";
 import { sanitizeCoverUrl, sanitizeHttpUrl } from "./url.ts";
 
@@ -317,23 +321,250 @@ function normalizeModelKey(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
+function splitModelSegments(value: string): string[] {
+  return value
+    .split("/")
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function canonicalModelText(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/^deep[\s._-]*seek(?=$|[\s._-]|v?\d)/, "ds-")
+    .replace(/\bds[\s._-]*(?=v\d)/g, "ds-")
+    .replace(/^hun[\s._-]*yuan(?=$|[\s._-]|\d)/, "hy")
+    .replace(/(?<=\d)\.(?=\d)/g, "\u0000")
+    .replace(/[\s._]+/g, "-")
+    // eslint-disable-next-line no-control-regex
+    .replace(/\u0000/g, ".");
+}
+
+function canonicalModelKey(value: string): string {
+  return normalizeModelKey(canonicalModelText(value));
+}
+
+function tokenizeModel(value: string): string[] {
+  return canonicalModelText(value).match(/[a-z]+|\d+(?:\.\d+)?/g) ?? [];
+}
+
+function hasTokenPrefix(segTokens: string[], targetTokens: string[]): boolean {
+  if (segTokens.length <= targetTokens.length) return false;
+  for (let i = 0; i < targetTokens.length; i++) {
+    if (segTokens[i] !== targetTokens[i]) return false;
+  }
+  return true;
+}
+
+function containsAllTokens(segTokens: string[], targetTokens: string[]): boolean {
+  if (targetTokens.length < 2) return false;
+  return targetTokens.every((tok) => segTokens.includes(tok));
+}
+
+interface ModelSortMatcher {
+  exactKeys: Set<string>;
+  tokenTargets: Array<{ tokens: string[]; minSingleLen: number }>;
+  resolvedProvider: ModelProvider | undefined;
+}
+
+function resolveSortProvider(target: ArchiveModelSortTarget): ModelProvider | undefined {
+  if (target.provider !== undefined) {
+    const raw = String(target.provider).trim().toLowerCase();
+    if (raw) {
+      return modelProvider(raw) ?? (raw as ModelProvider);
+    }
+  }
+  return modelProvider(target.name);
+}
+
+function addExactModelKeys(exactKeys: Set<string>, value: string) {
+  const rawKey = normalizeModelKey(value);
+  const canonKey = canonicalModelKey(value);
+  if (rawKey) exactKeys.add(rawKey);
+  if (canonKey) exactKeys.add(canonKey);
+}
+
+function buildModelSortMatcher(target: ArchiveModelSortTarget): ModelSortMatcher {
+  const exactKeys = new Set<string>();
+  const tokenTargets: Array<{ tokens: string[]; minSingleLen: number }> = [];
+  const seenTokenSpecs = new Set<string>();
+  for (const seg of splitModelSegments(target.name)) {
+    addExactModelKeys(exactKeys, seg);
+    const canonKey = canonicalModelKey(seg);
+    const tokens = tokenizeModel(seg);
+    if (tokens.length > 0) {
+      const specKey = tokens.join("\0");
+      if (!seenTokenSpecs.has(specKey)) {
+        seenTokenSpecs.add(specKey);
+        tokenTargets.push({ tokens, minSingleLen: canonKey.length });
+      }
+    }
+  }
+  const trimmedId = target.id.trim();
+  const idSegments = splitModelSegments(trimmedId);
+  const resolvedProvider = resolveSortProvider(target);
+  const idLooksLikeBareProvider =
+    Boolean(resolvedProvider) &&
+    normalizeModelKey(trimmedId) === normalizeModelKey(resolvedProvider ?? "");
+  if (
+    trimmedId &&
+    !/^model-\d+$/i.test(trimmedId) &&
+    idSegments.length === 1 &&
+    !idLooksLikeBareProvider
+  ) {
+    addExactModelKeys(exactKeys, trimmedId);
+  }
+  return {
+    exactKeys,
+    tokenTargets,
+    resolvedProvider,
+  };
+}
+
 function modelMatchTier(
   record: ArchiveRecord,
-  target: ArchiveModelSortTarget,
-  targetKey: string,
-  targetProvider: ModelProvider | undefined,
-): 0 | 1 | 2 {
-  if (targetKey && normalizeModelKey(record.en) === targetKey) {
-    return 0;
+  matcher: ModelSortMatcher,
+): 0 | 1 | 2 | 3 {
+  const segments = splitModelSegments(record.en);
+  for (const seg of segments) {
+    const rawKey = normalizeModelKey(seg);
+    const canonKey = canonicalModelKey(seg);
+    if (
+      (rawKey && matcher.exactKeys.has(rawKey)) ||
+      (canonKey && matcher.exactKeys.has(canonKey))
+    ) {
+      return 0;
+    }
   }
-  const resolvedTargetProvider = targetProvider ?? modelProvider(target.name);
+  for (const seg of segments) {
+    const segTokens = tokenizeModel(seg);
+    if (segTokens.length === 0) continue;
+    for (const { tokens, minSingleLen } of matcher.tokenTargets) {
+      if (tokens.length === 1 && minSingleLen < 3) continue;
+      if (
+        hasTokenPrefix(segTokens, tokens) ||
+        containsAllTokens(segTokens, tokens)
+      ) {
+        return 1;
+      }
+    }
+  }
   if (
-    resolvedTargetProvider &&
-    modelProvider(record.en) === resolvedTargetProvider
+    matcher.resolvedProvider &&
+    modelProvidersOf(record.en).includes(matcher.resolvedProvider)
   ) {
-    return 1;
+    return 2;
   }
-  return 2;
+  return 3;
+}
+
+interface SortScoredItem {
+  record: ArchiveRecord;
+  index: number;
+  tier: 0 | 1 | 2 | 3;
+}
+
+function splitGroupIntoLanes<T>(items: T[], laneCount: number): T[][] {
+  const result: T[][] = [];
+  const base = Math.floor(items.length / laneCount);
+  const extra = items.length % laneCount;
+  let offset = 0;
+  for (let i = 0; i < laneCount; i++) {
+    const size = base + (i < extra ? 1 : 0);
+    result.push(items.slice(offset, offset + size));
+    offset += size;
+  }
+  return result;
+}
+
+function buildSortedLanePlan(
+  scored: SortScoredItem[],
+  targetName: string,
+  targetLaneCount: number,
+): {
+  orderedRecords: ArchiveRecord[];
+  laneGroups: number[][];
+  columnLabels: string[];
+} {
+  const laneCount = Math.min(Math.max(1, targetLaneCount), scored.length);
+  const primary = scored.filter((item) => item.tier <= 1);
+  const provider = scored.filter((item) => item.tier === 2);
+  const other = scored.filter((item) => item.tier === 3);
+
+  const nonEmpty: Array<{ label: string; items: SortScoredItem[]; lanes: number }> = [];
+  if (primary.length > 0) {
+    nonEmpty.push({ label: targetName, items: primary, lanes: 1 });
+  }
+  if (provider.length > 0) {
+    nonEmpty.push({ label: "同厂商", items: provider, lanes: 1 });
+  }
+  if (other.length > 0) {
+    nonEmpty.push({ label: "其他作品", items: other, lanes: 1 });
+  }
+
+  let allocatedGroups = nonEmpty;
+  if (laneCount === 1 && allocatedGroups.length > 1) {
+    allocatedGroups = [
+      {
+        label: allocatedGroups[0].label,
+        items: allocatedGroups.flatMap((g) => g.items),
+        lanes: 1,
+      },
+    ];
+  } else if (laneCount === 2 && allocatedGroups.length === 3) {
+    allocatedGroups = [
+      {
+        label: targetName,
+        items: [...primary, ...provider],
+        lanes: 1,
+      },
+      {
+        label: "其他作品",
+        items: other,
+        lanes: 1,
+      },
+    ];
+  } else if (laneCount > allocatedGroups.length) {
+    let remaining = laneCount - allocatedGroups.length;
+    while (remaining > 0) {
+      let best: { label: string; items: SortScoredItem[]; lanes: number } | null =
+        null;
+      let bestRatio = -1;
+      for (const group of allocatedGroups) {
+        if (group.lanes >= group.items.length) continue;
+        const ratio = group.items.length / group.lanes;
+        if (ratio > bestRatio) {
+          bestRatio = ratio;
+          best = group;
+        }
+      }
+      if (!best) break;
+      best.lanes++;
+      remaining--;
+    }
+  }
+
+  const orderedRecords: ArchiveRecord[] = [];
+  const laneGroups: number[][] = [];
+  const columnLabels: string[] = [];
+  for (const group of allocatedGroups) {
+    const slices = splitGroupIntoLanes(group.items, group.lanes);
+    slices.forEach((slice, sliceIndex) => {
+      const start = orderedRecords.length;
+      const laneIndices: number[] = [];
+      for (let i = 0; i < slice.length; i++) {
+        orderedRecords.push(slice[i].record);
+        laneIndices.push(start + i);
+      }
+      laneGroups.push(laneIndices);
+      columnLabels.push(
+        group.lanes > 1 ? `${group.label} · ${sliceIndex + 1}` : group.label,
+      );
+    });
+  }
+
+  return { orderedRecords, laneGroups, columnLabels };
 }
 
 export function resolveRecordPrompt(record: ArchiveRecord | undefined): string {
@@ -359,6 +590,7 @@ export function createArchiveStore(
   let locationCache: Array<{ lane: number; row: number; slot: number }> = [];
   let baseRecordsOrder: ArchiveRecord[] = [];
   let baseColumnsOrder: string[] = [];
+  let sortedLaneGroups: number[][] | null = null;
   let activeModelSortId: string | null = null;
   let globalCoverResolver: ArchiveCoverResolver | null = null;
   let datasetCoverResolver: ArchiveCoverResolver | null | undefined;
@@ -367,39 +599,62 @@ export function createArchiveStore(
   let stableRecordIds = new Set<string>();
   const listeners = new Set<ArchiveDataListener>();
 
-  function rebuildIndexCaches() {
-    const laneBuckets = new Map<string, number[]>();
-    for (const col of archiveColumns) {
-      laneBuckets.set(col, []);
+  function syncCategoriesFromRecords() {
+    const present = new Set<string>();
+    for (const record of records) {
+      present.add(record.category);
     }
-    records.forEach((record, index) => {
-      let bucket = laneBuckets.get(record.category);
-      if (!bucket) {
-        bucket = [];
-        laneBuckets.set(record.category, bucket);
-        archiveColumns.push(record.category);
-      }
-      bucket.push(index);
-    });
-    const nonEmptyColumns = archiveColumns.filter(
-      (col) => (laneBuckets.get(col)?.length ?? 0) > 0,
-    );
-    archiveColumns.splice(0, archiveColumns.length, ...nonEmptyColumns);
-    const activeSet = new Set(archiveColumns);
-    const nonEmptyCategories = categories
-      .slice(1)
-      .filter((cat) => activeSet.has(cat));
-    for (const col of archiveColumns) {
-      if (!nonEmptyCategories.includes(col)) nonEmptyCategories.push(col);
+    const ordered: string[] = [];
+    for (const cat of categories.slice(1)) {
+      if (present.has(cat) && !ordered.includes(cat)) ordered.push(cat);
     }
-    categories.splice(
-      0,
-      categories.length,
-      ALL_CATEGORY_LABEL,
-      ...nonEmptyCategories,
-    );
+    for (const col of baseColumnsOrder) {
+      if (present.has(col) && !ordered.includes(col)) ordered.push(col);
+    }
+    for (const record of records) {
+      if (!ordered.includes(record.category)) ordered.push(record.category);
+    }
+    categories.splice(0, categories.length, ALL_CATEGORY_LABEL, ...ordered);
+  }
 
-    laneFilesCache = archiveColumns.map((col) => laneBuckets.get(col) ?? []);
+  function rebuildIndexCaches() {
+    if (sortedLaneGroups !== null) {
+      syncCategoriesFromRecords();
+      laneFilesCache = sortedLaneGroups.map((files) => [...files]);
+    } else {
+      const laneBuckets = new Map<string, number[]>();
+      for (const col of archiveColumns) {
+        laneBuckets.set(col, []);
+      }
+      records.forEach((record, index) => {
+        let bucket = laneBuckets.get(record.category);
+        if (!bucket) {
+          bucket = [];
+          laneBuckets.set(record.category, bucket);
+          archiveColumns.push(record.category);
+        }
+        bucket.push(index);
+      });
+      const nonEmptyColumns = archiveColumns.filter(
+        (col) => (laneBuckets.get(col)?.length ?? 0) > 0,
+      );
+      archiveColumns.splice(0, archiveColumns.length, ...nonEmptyColumns);
+      const activeSet = new Set(archiveColumns);
+      const nonEmptyCategories = categories
+        .slice(1)
+        .filter((cat) => activeSet.has(cat));
+      for (const col of archiveColumns) {
+        if (!nonEmptyCategories.includes(col)) nonEmptyCategories.push(col);
+      }
+      categories.splice(
+        0,
+        categories.length,
+        ALL_CATEGORY_LABEL,
+        ...nonEmptyCategories,
+      );
+
+      laneFilesCache = archiveColumns.map((col) => laneBuckets.get(col) ?? []);
+    }
     const maxLaneLength = laneFilesCache.reduce(
       (max, files) => Math.max(max, files.length),
       0,
@@ -426,6 +681,17 @@ export function createArchiveStore(
   }
 
   function getArchiveDatasetSnapshot(): ArchiveDatasetSnapshot {
+    const trueCategories = categories.slice(1);
+    let snapshotColumns: string[];
+    if (sortedLaneGroups !== null) {
+      const present = new Set(trueCategories);
+      snapshotColumns = baseColumnsOrder.filter((col) => present.has(col));
+      for (const cat of trueCategories) {
+        if (!snapshotColumns.includes(cat)) snapshotColumns.push(cat);
+      }
+    } else {
+      snapshotColumns = [...archiveColumns];
+    }
     return {
       version: dataVersion,
       records: records.map((record) => ({
@@ -433,8 +699,8 @@ export function createArchiveStore(
         findings: [...record.findings],
         stats: record.stats ? { ...record.stats } : undefined,
       })),
-      columns: [...archiveColumns],
-      categories: categories.slice(1),
+      columns: snapshotColumns,
+      categories: trueCategories,
     };
   }
 
@@ -442,6 +708,7 @@ export function createArchiveStore(
     input: ArchiveDatasetInput | ArchiveRecordInput[],
   ): ArchiveDatasetSnapshot {
     const normalized = normalizeArchiveDataset(input);
+    sortedLaneGroups = null;
     records.splice(0, records.length, ...normalized.records);
     archiveColumns.splice(0, archiveColumns.length, ...normalized.columns);
     categories.splice(
@@ -455,6 +722,7 @@ export function createArchiveStore(
       ? `external:${normalized.bookmarkScope}`
       : null;
     stableRecordIds = normalized.stableIds;
+    baseColumnsOrder = [];
     rebuildIndexCaches();
     baseRecordsOrder = [...records];
     baseColumnsOrder = [...archiveColumns];
@@ -473,6 +741,7 @@ export function createArchiveStore(
       if (activeModelSortId === null) {
         return { activeId: null, matchCount: 0, changed: false };
       }
+      sortedLaneGroups = null;
       records.splice(0, records.length, ...baseRecordsOrder);
       archiveColumns.splice(0, archiveColumns.length, ...baseColumnsOrder);
       activeModelSortId = null;
@@ -482,69 +751,38 @@ export function createArchiveStore(
       return { activeId: null, matchCount: records.length, changed: true };
     }
 
-    const targetKey = normalizeModelKey(target.name);
-    const scored = baseRecordsOrder.map((record, index) => ({
+    if (baseRecordsOrder.length === 0) {
+      return { activeId: activeModelSortId, matchCount: 0, changed: false };
+    }
+
+    const matcher = buildModelSortMatcher(target);
+    const scored: SortScoredItem[] = baseRecordsOrder.map((record, index) => ({
       record,
       index,
-      tier: modelMatchTier(record, target, targetKey, target.provider),
+      tier: modelMatchTier(record, matcher),
     }));
     const matchCount = scored.reduce(
-      (sum, item) => sum + (item.tier < 2 ? 1 : 0),
+      (sum, item) => sum + (item.tier < 3 ? 1 : 0),
       0,
     );
     if (matchCount === 0) {
       return { activeId: activeModelSortId, matchCount: 0, changed: false };
     }
 
-    const colStats = new Map<
-      string,
-      { bestTier: number; matchCount: number; recordCount: number; order: number }
-    >();
-    baseColumnsOrder.forEach((col, order) => {
-      colStats.set(col, { bestTier: 2, matchCount: 0, recordCount: 0, order });
-    });
-    for (const item of scored) {
-      let stat = colStats.get(item.record.category);
-      if (!stat) {
-        stat = {
-          bestTier: 2,
-          matchCount: 0,
-          recordCount: 0,
-          order: colStats.size,
-        };
-        colStats.set(item.record.category, stat);
-      }
-      stat.recordCount++;
-      if (item.tier < stat.bestTier) stat.bestTier = item.tier;
-      if (item.tier < 2) stat.matchCount++;
-    }
-
-    const sortedColumns = [...colStats.entries()]
-      .filter(([, stat]) => stat.recordCount > 0)
-      .sort(([, a], [, b]) => {
-        if (a.bestTier !== b.bestTier) return a.bestTier - b.bestTier;
-        if (a.matchCount !== b.matchCount) return b.matchCount - a.matchCount;
-        return a.order - b.order;
-      })
-      .map(([col]) => col);
-
-    const colRank = new Map<string, number>();
-    sortedColumns.forEach((col, rank) => colRank.set(col, rank));
-
     scored.sort((a, b) => {
-      const rankA = colRank.get(a.record.category) ?? 0;
-      const rankB = colRank.get(b.record.category) ?? 0;
-      if (rankA !== rankB) return rankA - rankB;
       if (a.tier !== b.tier) return a.tier - b.tier;
       return a.index - b.index;
     });
 
-    records.splice(
-      0,
-      records.length,
-      ...scored.map((item) => item.record),
+    const { orderedRecords, laneGroups, columnLabels } = buildSortedLanePlan(
+      scored,
+      target.name,
+      baseColumnsOrder.length,
     );
-    archiveColumns.splice(0, archiveColumns.length, ...sortedColumns);
+
+    sortedLaneGroups = laneGroups;
+    records.splice(0, records.length, ...orderedRecords);
+    archiveColumns.splice(0, archiveColumns.length, ...columnLabels);
     activeModelSortId = target.id;
     rebuildIndexCaches();
     dataVersion++;
@@ -590,16 +828,27 @@ export function createArchiveStore(
     }
 
     dataVersion++;
+    const effectiveLayoutChanged = categoryChanged && sortedLaneGroups === null;
     if (categoryChanged) {
-      if (!archiveColumns.includes(next.category)) {
+      if (sortedLaneGroups === null && !archiveColumns.includes(next.category)) {
         archiveColumns.push(next.category);
       }
       if (!baseColumnsOrder.includes(next.category)) {
         baseColumnsOrder.push(next.category);
       }
+      const presentBaseCategories = new Set(
+        baseRecordsOrder.map((item) => item.category),
+      );
+      baseColumnsOrder = baseColumnsOrder.filter((col) =>
+        presentBaseCategories.has(col),
+      );
       if (!categories.includes(next.category)) {
         categories.push(next.category);
       }
+      const nextCategories = categories
+        .slice(1)
+        .filter((cat) => presentBaseCategories.has(cat));
+      categories.splice(0, categories.length, ALL_CATEGORY_LABEL, ...nextCategories);
       rebuildIndexCaches();
     }
 
@@ -610,7 +859,7 @@ export function createArchiveStore(
       updatedIndex: index,
       previousRecord: current,
       previousStableId,
-      layoutChanged: categoryChanged,
+      layoutChanged: effectiveLayoutChanged,
       statsChanged: Object.hasOwn(patch, "stats"),
     };
     emitDataChange(event);

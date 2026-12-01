@@ -13,8 +13,12 @@
 
 ## 技术边界与范围约束
 
-1. **原生技术栈**：项目使用 **TypeScript + Three.js + Vite + 原生 DOM/SVG/Canvas** 实现。不引入前端 UI 框架，不启用前端设计或动效 Skill。
-2. **维护范围**：仅维护本项目的网页端（含 PWA / Cloudflare Pages 静态构建）；Wallpaper Engine 桌面壁纸支持已停止并移除，亦不收录或维护 DSH Desktop 衍生主题、安装工具及其独立发布流程。
+1. **对齐主站（`deepdemos/ds-demos-showcase`）的前端技术栈**：
+   - 包管理与运行时：**Node.js `>=24.0.0` + pnpm `>=10.0.0`**。
+   - 视图层与基础 UI：**React 18（`18.3.1`）+ TypeScript 6 + Vite 8 + Vitest 5**，2D 浮层通过受控组件 `<ArchiveShowcase />`（[src/index.ts](../src/index.ts)）托管，基础交互控件统一经 [src/components/ui/](../src/components/ui/index.ts) 接入 **JetBrains Ring UI 7（`@jetbrains/ring-ui-built`）**，并用 `pnpm check:ui`（[check-ui-contract.mjs](../scripts/check-ui-contract.mjs)）强制守卫组件边界（`src/components/ui/**` 之外禁止直接导入 Ring UI 或裸写 `<button>/<input>/<textarea>/<select>`）。
+   - 样式隔离：**Tailwind CSS 4（`@tailwindcss/vite`，按 `@layer theme, utilities;` 引入，禁用 Preflight）+ CSS Modules**，保持无底暖纸审美与与主站互不污染的样式边界。
+   - 3D 内核与动效：继续保留 Three.js 核心场景（`src/scene.ts`、`src/scene-*.ts`、`src/archive-*.ts`）与 8 层 SVG `<mask>` 微粒光雾蚀刻系统（[mist-etch-dissolve.ts](../src/mist-etch-dissolve.ts)、[EtchMaskDefs.tsx](../src/components/archive-showcase/EtchMaskDefs.tsx)）。
+2. **维护范围**：仅维护本项目的网页组件及配套 Vite 本地预览构建；独立 PWA、Cloudflare Pages / Vercel 打包管线，以及早期 Wallpaper Engine 桌面壁纸与 DSH Desktop 衍生主题均已移除。
 3. **资产与媒体边界**：
    - 严禁在生产源码或构建包中嵌入原参考视频。
    - 严禁通过普通网页接口伪造本地桌面文件系统集成。
@@ -43,7 +47,7 @@
 ## 编码与验证红线
 
 ### 数据与安全
-- **无数据仓库约束**：`content/archives.json` 必须为空结构，禁止提交作品记录、提示词、作者、统计榜单、TXT 或作品封面。业务与测试资料只允许在 Git 忽略的 `.local-test-data/` 或外部接口；生产构建不得收录。本地测试可保留原槽位，但线上数据支持任意非空列与条数。修改数据接入后运行 `npm run test:data`，详见 [数据说明](../content/README.md)。
+- **无数据仓库约束**：`content/archives.json` 必须为空结构，禁止提交作品记录、提示词、作者、统计榜单、TXT 或作品封面。业务与测试资料只允许在 Git 忽略的 `.local-test-data/` 或外部接口；生产构建不得收录。本地测试可保留原槽位，但线上数据支持任意非空列与条数。修改数据接入后运行 `pnpm test:data`，详见 [数据说明](../content/README.md)。
 - **防御性存储与解析**：读写 `localStorage` 必须使用项目现有的容错封装（禁止裸调 `getItem`/`setItem` 或裸 `JSON.parse` 崩溃）；存储配额超限或隐私模式写入失败时应降级为内存态并提示用户。
 - **着色器与贴图兼容**：
   - Windows Chrome ANGLE（D3D11）下，GLSL 中对变量做分数次幂 `pow(x, y)` 时必须先做 `x > 0.0001`（或 `max(x, 0.0001)`）防护，避免 NaN 黑块。
@@ -60,21 +64,22 @@
 
 | 用途 | 命令 |
 | --- | --- |
-| 启动本地开发服务 | `npm run dev`（或指定端口 `npm run dev -- --port 5173`） |
-| TypeScript 静态类型检查 | `npx tsc --noEmit` |
-| 校验无数据仓库空结构 | `npm run export:archives` |
-| 校验无数据约束、数据结构与本地测试机制 | `npm run check:content` |
-| 运行全部纯 Node 单元与逻辑检查（20 项） | `npm run test:unit` |
-| 运行数据导出与数据层全量校验 | `npm run test:data` |
-| 运行浏览器端回归套件（需 Playwright） | `npm run test:browser`（本地缺依赖时跳过；CI 或 `-- --require-browser` 下失败） |
-| 构建网页版 + PWA 资源清单 | `npm run build` |
-| 打包 Cloudflare Pages 静态发行包 | `npm run build:cloudflare` |
+| 启动本地开发服务 | `pnpm dev`（或指定端口 `pnpm dev -- --port 5173`） |
+| TypeScript 静态类型检查 | `pnpm typecheck` |
+| ESLint 静态检查 | `pnpm lint` |
+| UI 组件边界契约检查 | `pnpm check:ui` |
+| Vitest 组件单测 | `pnpm test` |
+| 校验无数据仓库空结构 | `pnpm export:archives` |
+| 校验无数据约束、数据结构与本地测试机制 | `pnpm check:content` |
+| 运行全部纯 Node 单元与逻辑检查（20 项） | `pnpm test:unit` |
+| 运行数据导出与数据层全量校验（5 项） | `pnpm test:data` |
+| 运行浏览器端回归套件（需 Playwright） | `pnpm test:browser`（本地缺依赖时跳过；CI 或 `-- --require-browser` 下失败） |
+| 生产构建与字体/资产裁剪 | `pnpm build` |
 | 校验卡匣 GLB 结构 | `node scripts/check-shell.mjs` |
 | 校验冷启动、入场四阶段与减少动态效果 | `node scripts/check-startup-motion.mjs`（校验静态首屏绘制、脚本失败恢复、节点复用、四阶段入场与零编译；默认访问 `5190`，可用 `REVIEW_URL` / `PLAYWRIGHT_MODULE` / `REVIEW_CHANNEL` 覆盖） |
 | 校验循环阵列与可见性 | `node scripts/check-loop.mjs`、`node scripts/check-archive-visibility.mjs` |
-| 校验视口适配 | `npm run check:viewport` |
+| 校验视口适配 | `pnpm check:viewport` |
 | 校验触屏导航、详情阅读层与票数面板 | `node scripts/check-touch-layout.mjs`（校验 `#mobile-dock` / `#mobile-detail-back` / `#mobile-detail-sheet`、封面轻触进详情与防陈旧封面误触、弹窗反向微粒溶解、指针切换焦点恢复、详情构图与票数面板；默认访问 `5190`，可用 `REVIEW_URL` / `PLAYWRIGHT_MODULE` 覆盖） |
 | 校验详情旋转后悬停恢复 | `node scripts/check-detail-hover.mjs`（默认访问 `5190/?scene=detail`，可用 `REVIEW_URL` 覆盖） |
-| 校验相纸详情原地融换、双向中途反接与减少动态效果 | `node scripts/check-detail-cover.mjs`（需 `npm run dev -- --port 5191`；默认访问开发服 `5191/?scene=detail`，可用 `REVIEW_URL` / `PLAYWRIGHT_MODULE` / `REVIEW_CHANNEL` 覆盖） |
-| 校验模型重排、动态覆盖与中断连续性 | `node scripts/check-rearrange.mjs`（需 `npm run dev -- --port 5191`；默认访问开发服务 `5191`，通过源码模块检查真实实例矩阵；支持 `REVIEW_URL` / `PLAYWRIGHT_MODULE` / `REVIEW_CHANNEL`） |
-| 校验 PWA 重定向恢复 | `node --test scripts/check-pwa-redirect.mjs` |
+| 校验相纸详情原地融换、双向中途反接与减少动态效果 | `node scripts/check-detail-cover.mjs`（需 `pnpm dev -- --port 5191`；默认访问开发服 `5191/?scene=detail`，可用 `REVIEW_URL` / `PLAYWRIGHT_MODULE` / `REVIEW_CHANNEL` 覆盖） |
+| 校验模型重排、动态覆盖与中断连续性 | `node scripts/check-rearrange.mjs`（需 `pnpm dev -- --port 5191`；默认访问开发服务 `5191`，通过源码模块检查真实实例矩阵；支持 `REVIEW_URL` / `PLAYWRIGHT_MODULE` / `REVIEW_CHANNEL`） |

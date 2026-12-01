@@ -1,7 +1,7 @@
 @echo off
 cd /d "%~dp0"
 if not exist node_modules (
-  call npm ci
+  call pnpm install --frozen-lockfile
   if errorlevel 1 exit /b 1
 )
-call npm run dev -- --open
+call pnpm dev -- --open

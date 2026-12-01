@@ -1,0 +1,6 @@
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "../fonts.css";
+
+@custom-variant dark (&:where(.ring-ui-theme-dark, .ring-ui-theme-dark *));

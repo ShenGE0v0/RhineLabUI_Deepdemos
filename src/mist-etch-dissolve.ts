@@ -45,6 +45,45 @@ function cellHash(col: number, row: number, seed: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
+export interface EtchMaskSpec {
+  cols: number;
+  rows: number;
+  seed: number;
+  buckets: string[];
+}
+
+export function buildEtchMaskBuckets(
+  cols: number,
+  rows: number,
+  seed: number,
+): string[] {
+  const minX = -0.18;
+  const minY = -0.28;
+  const totalW = 1.36;
+  const totalH = 1.56;
+  const cellW = totalW / cols;
+  const cellH = totalH / rows;
+  const cw = (cellW + 0.002).toFixed(4);
+  const ch = (cellH + 0.002).toFixed(4);
+  const buckets: string[][] = Array.from({ length: MIST_ETCH_STRATA }, () => []);
+
+  for (let r = 0; r < rows; r++) {
+    const ny = rows > 1 ? r / (rows - 1) : 0.5;
+    const py = (minY + r * cellH).toFixed(4);
+    for (let c = 0; c < cols; c++) {
+      const nx = cols > 1 ? c / (cols - 1) : 0.5;
+      const px = (minX + c * cellW).toFixed(4);
+      const score = nx * 0.45 + ny * 0.15 + cellHash(c, r, seed) * 0.4;
+      const idx = Math.min(
+        MIST_ETCH_STRATA - 1,
+        Math.floor(score * MIST_ETCH_STRATA),
+      );
+      buckets[idx].push(`M${px} ${py}h${cw}v${ch}h-${cw}Z`);
+    }
+  }
+  return buckets.map((b) => b.join(""));
+}
+
 /**
  * Creates a padded `objectBoundingBox` diagonal micro-etch SVG `<mask>`
  * pre-bucketed into 8 strata so dissolves animate smoothly by updating only
@@ -66,35 +105,14 @@ export function createEtchMask(
   mask.setAttribute("height", "1.56");
   mask.setAttribute("shape-rendering", "crispEdges");
 
-  const minX = -0.18;
-  const minY = -0.28;
-  const totalW = 1.36;
-  const totalH = 1.56;
-  const cellW = totalW / cols;
-  const cellH = totalH / rows;
-  const cw = (cellW + 0.002).toFixed(4);
-  const ch = (cellH + 0.002).toFixed(4);
-  const buckets: string[][] = Array.from({ length: MIST_ETCH_STRATA }, () => []);
-
-  for (let r = 0; r < rows; r++) {
-    const ny = rows > 1 ? r / (rows - 1) : 0.5;
-    const py = (minY + r * cellH).toFixed(4);
-    for (let c = 0; c < cols; c++) {
-      const nx = cols > 1 ? c / (cols - 1) : 0.5;
-      const px = (minX + c * cellW).toFixed(4);
-      const score = nx * 0.45 + ny * 0.15 + cellHash(c, r, seed) * 0.4;
-      const idx = Math.min(MIST_ETCH_STRATA - 1, Math.floor(score * MIST_ETCH_STRATA));
-      buckets[idx].push(`M${px} ${py}h${cw}v${ch}h-${cw}Z`);
-    }
-  }
-
+  const buckets = buildEtchMaskBuckets(cols, rows, seed);
   const paths: SVGPathElement[] = [];
   for (let i = 0; i < MIST_ETCH_STRATA; i++) {
     const path = document.createElementNS(MIST_SVG_NS, "path");
     path.setAttribute("fill", "#ffffff");
     path.setAttribute("fill-opacity", "1");
     if (buckets[i].length > 0) {
-      path.setAttribute("d", buckets[i].join(""));
+      path.setAttribute("d", buckets[i]);
     }
     mask.append(path);
     paths.push(path);

@@ -39,8 +39,8 @@
 | `covers/*` | 原四十份封面，仅开发模式提供 |
 | `baseline.json / baseline-archives/*` | 剥离前原始档案及 TXT 备份 |
 
-`npm run dev` 自动加载现有参考数据并标注浏览器标题；显式 `?data=` 或宿主数据优先。完整目录用 `/?scene=archive&data=/__local-test-data/catalogue.json`。其他作品仍使用远程封面，受联网与源站 CORS 限制。
+`pnpm dev` 自动加载现有参考数据并标注浏览器标题；显式 `?data=` 或宿主数据优先。完整目录用 `/?scene=archive&data=/__local-test-data/catalogue.json`。其他作品仍使用远程封面，受联网与源站 CORS 限制。
 
-`npm run sync:deepdemos` 分页抓取公开作品和模型接口，只写本地目录。已有参考数据时按原 `source` 更新并保留槽位与本地封面；首次抓取没有参考时只生成完整目录。模型统计与分页异常立即中止。数据原文不写进工具代码或文档。
+`pnpm sync:deepdemos` 分页抓取公开作品和模型接口，只写本地目录。已有参考数据时按原 `source` 更新并保留槽位与本地封面；首次抓取没有参考时只生成完整目录。模型统计与分页异常立即中止。数据原文不写进工具代码或文档。
 
 校验脚本使用独立合成夹具，不依赖上述本地数据。新克隆缺少快照时，相关本地快照检查明确跳过，其余检查照常运行。
