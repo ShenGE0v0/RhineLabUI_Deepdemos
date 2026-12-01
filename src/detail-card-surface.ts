@@ -3,6 +3,14 @@ import {
   type ArchiveCardStats,
   type ArchiveRecord,
 } from "./data";
+import {
+  HIGHLIGHTER_YELLOW,
+  computeLineHighlightRect,
+  normalizeTextSelection,
+  type DetailTextSelection,
+  type SelectableTextLine,
+  type SelectableTextRun,
+} from "./detail-card-selection";
 
 export type DetailFaceHotspot =
   | "note"
@@ -14,7 +22,11 @@ export type DetailFaceHotspot =
   | "comments";
 
 export type PulloutCardHotspot =
-  "card-close" | "card-copy-prompt" | "card-open-source" | "card-body";
+  | "card-close"
+  | "card-copy-prompt"
+  | "card-open-source"
+  | "card-copy-selection"
+  | "card-body";
 
 export type DetailHotspot = DetailFaceHotspot | PulloutCardHotspot;
 
@@ -37,6 +49,8 @@ export interface DetailSurfaceState {
   copied: boolean;
   scrollY: number;
   interactive: boolean;
+  selection?: DetailTextSelection | null;
+  selectionCopied?: boolean;
 }
 
 export interface PulloutCardLayout {
@@ -44,7 +58,10 @@ export interface PulloutCardLayout {
   closeRect: RectBox | null;
   copyPromptRect: RectBox | null;
   openSourceRect: RectBox | null;
+  copySelectionRect: RectBox | null;
   bodyRect: RectBox;
+  lines: SelectableTextLine[];
+  clampedScroll: number;
 }
 
 export const FACE_NOTE_RECT: RectBox = { x: 1116, y: 18, w: 880, h: 282 };
@@ -175,7 +192,38 @@ function inRect(
 /** Break opportunities: Latin/number runs stay whole so words are never split. */
 const WRAP_TOKEN = /[A-Za-z0-9]+(?:[.:'’/+×·-][A-Za-z0-9]+)*|\s+|[\s\S]/gu;
 
+interface WrappedLineDetail {
+  text: string;
+  joinAfter: "" | " " | "\n";
+  paragraphOffset: number;
+}
+
 /** Pulls trailing tokens onto the final line so a block never ends with a widow. */
+function computeWidowAdjustment(
+  prevLine: string,
+  lastLine: string,
+  c: CanvasRenderingContext2D,
+  maxWidth: number,
+): { prev: string; merged: string; hadSpaceBetween: boolean } | null {
+  const lastText = lastLine.trim();
+  if (!lastText || lastText.length > 3) return null;
+  const tokens = prevLine.match(WRAP_TOKEN);
+  if (!tokens || tokens.length < 2) return null;
+  let moved = "";
+  while (tokens.length > 1 && (moved + lastText).length <= 3) {
+    moved = String(tokens.pop()) + moved;
+  }
+  if (!moved) return null;
+  if (/[A-Za-z0-9]$/.test(moved) && /^[A-Za-z0-9]/.test(lastText)) return null;
+  const rawPrev = tokens.join("");
+  const hadSpaceBetween = /\s$/.test(rawPrev) || /^\s/.test(moved);
+  const prev = rawPrev.trimEnd();
+  const merged = (moved.trimStart() + lastText).trim();
+  if (!prev || c.measureText(prev).width > maxWidth) return null;
+  if (c.measureText(merged).width > maxWidth) return null;
+  return { prev, merged, hadSpaceBetween };
+}
+
 function avoidWidowLine(
   lines: string[],
   start: number,
@@ -184,78 +232,86 @@ function avoidWidowLine(
 ) {
   if (lines.length - start < 2) return;
   const lastIdx = lines.length - 1;
-  const lastText = lines[lastIdx].trim();
-  if (!lastText || lastText.length > 3) return;
-  const tokens = lines[lastIdx - 1].match(WRAP_TOKEN);
-  if (!tokens || tokens.length < 2) return;
-  let moved = "";
-  while (tokens.length > 1 && (moved + lastText).length <= 3) {
-    moved = String(tokens.pop()) + moved;
-  }
-  if (!moved) return;
-  if (/[A-Za-z0-9]$/.test(moved) && /^[A-Za-z0-9]/.test(lastText)) return;
-  const prev = tokens.join("").trimEnd();
-  const merged = (moved.trimStart() + lastText).trim();
-  if (!prev || c.measureText(prev).width > maxWidth) return;
-  if (c.measureText(merged).width > maxWidth) return;
-  lines[lastIdx - 1] = prev;
-  lines[lastIdx] = merged;
+  const adj = computeWidowAdjustment(
+    lines[lastIdx - 1],
+    lines[lastIdx],
+    c,
+    maxWidth,
+  );
+  if (!adj) return;
+  lines[lastIdx - 1] = adj.prev;
+  lines[lastIdx] = adj.merged;
 }
 
-function wrapTextLines(
+function avoidWidowLineDetailed(
+  lines: WrappedLineDetail[],
+  start: number,
+  c: CanvasRenderingContext2D,
+  maxWidth: number,
+) {
+  if (lines.length - start < 2) return;
+  const lastIdx = lines.length - 1;
+  const adj = computeWidowAdjustment(
+    lines[lastIdx - 1].text,
+    lines[lastIdx].text,
+    c,
+    maxWidth,
+  );
+  if (!adj) return;
+  const hadSpace =
+    adj.hadSpaceBetween || lines[lastIdx - 1].joinAfter === " ";
+  lines[lastIdx - 1].text = adj.prev;
+  lines[lastIdx - 1].joinAfter = hadSpace ? " " : "";
+  lines[lastIdx].text = adj.merged;
+}
+
+function wrapTextLinesDetailed(
   c: CanvasRenderingContext2D,
   text: string,
   maxWidth: number,
-  maxLines?: number,
-): string[] {
+): WrappedLineDetail[] {
   const paragraphs = text.split(/\r?\n/);
-  const lines: string[] = [];
-  for (const para of paragraphs) {
+  const lines: WrappedLineDetail[] = [];
+  for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
+    const para = paragraphs[pIdx];
     const paraStart = lines.length;
     if (!para.length) {
-      lines.push("");
-      if (maxLines && lines.length >= maxLines) break;
+      lines.push({ text: "", joinAfter: "\n", paragraphOffset: pIdx });
       continue;
     }
     let current = "";
     for (const token of para.match(WRAP_TOKEN) ?? []) {
       const candidate = current + token;
       if (current && c.measureText(candidate).width > maxWidth) {
-        lines.push(current);
-        if (maxLines && lines.length >= maxLines) break;
-        current = token.trimStart();
+        const trimmedToken = token.trimStart();
+        const droppedLeadingSpace =
+          trimmedToken.length < token.length && !/\s$/.test(current);
+        lines.push({
+          text: current,
+          joinAfter: droppedLeadingSpace ? " " : "",
+          paragraphOffset: pIdx,
+        });
+        current = trimmedToken;
       } else {
         current = candidate;
       }
       while (current && c.measureText(current).width > maxWidth) {
         const [head, tail] = splitTextToken(c, current, maxWidth, 1);
-        lines.push(head);
+        lines.push({ text: head, joinAfter: "", paragraphOffset: pIdx });
         current = tail;
-        if (maxLines && lines.length >= maxLines) break;
       }
-      if (maxLines && lines.length >= maxLines) break;
     }
-    if (maxLines && lines.length >= maxLines) {
-      break;
+    if (current) {
+      lines.push({ text: current, joinAfter: "\n", paragraphOffset: pIdx });
+    } else if (lines.length > paraStart) {
+      lines[lines.length - 1].joinAfter = "\n";
     }
-    if (current) lines.push(current);
-    avoidWidowLine(lines, paraStart, c, maxWidth);
+    avoidWidowLineDetailed(lines, paraStart, c, maxWidth);
   }
-  if (maxLines && lines.length > maxLines) {
-    lines.length = maxLines;
+  if (!lines.length) {
+    lines.push({ text: "", joinAfter: "\n", paragraphOffset: 0 });
   }
-  if (maxLines && lines.length === maxLines) {
-    const joined = paragraphs.join(" ").trim();
-    const rendered = lines.join("").trim();
-    if (joined.length > rendered.length) {
-      let last = lines[maxLines - 1];
-      while (last.length > 1 && c.measureText(`${last}…`).width > maxWidth) {
-        last = last.slice(0, -1);
-      }
-      lines[maxLines - 1] = `${last}…`;
-    }
-  }
-  return lines.length ? lines : [""];
+  return lines;
 }
 
 function splitTextToken(
@@ -1010,7 +1066,10 @@ export function drawDetailUnderlayCard(
     closeRect: null,
     copyPromptRect: null,
     openSourceRect: null,
+    copySelectionRect: null,
     bodyRect,
+    lines: [],
+    clampedScroll: 0,
   };
   if (!c) return fallback;
 
@@ -1088,29 +1147,33 @@ export function drawDetailUnderlayCard(
     text: string;
     font: string;
     color: string;
+    x: number;
+    width: number;
     gapAfter?: number;
   }
+  const metaRuns: MetaRun[] = [];
   let metaX = padX;
   /**
-   * Paints one whole entry (separator + its runs) only when it fully fits, so a
+   * Queues one whole entry (separator + its runs) only when it fully fits, so a
    * hostile or over-long field never leaves a dangling separator or a lone
    * ellipsis before the reserved source link.
    */
-  const paintMetaGroup = (runs: MetaRun[]) => {
+  const collectMetaGroup = (
+    runs: Array<{ text: string; font: string; color: string; gapAfter?: number }>,
+  ) => {
     let total = 0;
+    const measured: MetaRun[] = [];
     for (const run of runs) {
       c.font = run.font;
-      total += c.measureText(run.text).width + (run.gapAfter ?? 0);
+      const width = c.measureText(run.text).width;
+      measured.push({ ...run, x: metaX + total, width });
+      total += width + (run.gapAfter ?? 0);
     }
     if (metaX + total > metaLimitX) return;
-    for (const run of runs) {
-      c.font = run.font;
-      c.fillStyle = run.color;
-      c.fillText(run.text, metaX, metaBaselineY);
-      metaX += c.measureText(run.text).width + (run.gapAfter ?? 0);
-    }
+    metaRuns.push(...measured);
+    metaX += total;
   };
-  paintMetaGroup([{ text: record?.id || "X-000", font: metaFont, color: metaInk }]);
+  collectMetaGroup([{ text: record?.id || "X-000", font: metaFont, color: metaInk }]);
   const categoryText = resolveStickerCategory(record);
   if (categoryText) {
     c.font = CARD_META_VALUE_FONT;
@@ -1118,7 +1181,7 @@ export function drawDetailUnderlayCard(
       c.measureText(categoryText).width > CARD_META_CATEGORY_MAX_W
         ? ellipsizeStickerLine(c, categoryText, CARD_META_CATEGORY_MAX_W)
         : categoryText;
-    paintMetaGroup([
+    collectMetaGroup([
       { text: metaSep, font: metaFont, color: metaSepInk },
       // Same classification stamp language as the 3D label: muted micro prefix,
       // deep amber value, zero fill and zero frame.
@@ -1135,21 +1198,300 @@ export function drawDetailUnderlayCard(
       },
     ]);
   }
-  paintMetaGroup([
+  collectMetaGroup([
     { text: metaSep, font: metaFont, color: metaSepInk },
     { text: record?.date || "0000-00-00", font: metaFont, color: metaInk },
   ]);
   if (record?.department && record.department !== "未标注") {
-    paintMetaGroup([
+    collectMetaGroup([
       { text: metaSep, font: metaFont, color: metaSepInk },
       { text: record.department, font: metaFont, color: metaInk },
     ]);
   }
   if (record?.lead) {
-    paintMetaGroup([
+    collectMetaGroup([
       { text: metaSep, font: metaFont, color: metaSepInk },
       { text: `作者：${record.lead}`, font: metaFont, color: metaInk },
     ]);
+  }
+
+  // Measure body sections for exact scroll bounds, hit testing, and text selection
+  const descTitleFont = "700 27px MiSans, sans-serif";
+  const descBodyFont = "500 35px MiSans, sans-serif";
+  const promptTitleFont = "700 27px MiSans, sans-serif";
+  const promptBodyFont = "500 31px MiSans, sans-serif";
+  const findingsTitleFont = "700 27px MiSans, sans-serif";
+  const findingsBodyFont = "500 29px MiSans, sans-serif";
+  const hostFont =
+    "500 22px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+
+  c.font = descBodyFont;
+  const descText = record?.abstract?.trim() || "暂无作品简介。";
+  const descLines = wrapTextLinesDetailed(c, descText, contentW);
+
+  c.font = promptBodyFont;
+  const promptText = resolveRecordPrompt(record);
+  const promptLines = wrapTextLinesDetailed(
+    c,
+    promptText || "暂无首轮提示词。",
+    contentW - 48,
+  );
+
+  const findingsList =
+    record?.findings && record.findings.length ? [...record.findings] : [];
+  const statsLine = `评分 ${stats.sample}   ·   下载 ${stats.downloads}   ·   评论 ${stats.comments}`;
+
+  const descTitleH = 44;
+  const descBodyH = descLines.length * 50;
+  const gap1 = 32;
+  const promptTitleH = 44;
+  const promptBoxPad = 22;
+  const promptBoxH = promptBoxPad * 2 + promptLines.length * 44;
+  const gap2 = 34;
+  const findingsTitleH = 42;
+  c.font = findingsBodyFont;
+  const findingsEntries: WrappedLineDetail[][] = [];
+  let findingsCount = 0;
+  for (const item of findingsList) {
+    const wrapped = wrapTextLinesDetailed(c, `•  ${item}`, contentW);
+    findingsEntries.push(wrapped);
+    findingsCount += wrapped.length;
+  }
+  const statsWrapped = wrapTextLinesDetailed(c, `•  ${statsLine}`, contentW);
+  findingsEntries.push(statsWrapped);
+  findingsCount += statsWrapped.length;
+  const findingsBodyH = findingsCount * 44;
+
+  const totalContentH =
+    18 +
+    descTitleH +
+    descBodyH +
+    gap1 +
+    promptTitleH +
+    promptBoxH +
+    gap2 +
+    findingsTitleH +
+    findingsBodyH +
+    20;
+
+  const maxScroll = Math.max(0, totalContentH - bodyRect.h);
+  const clampedScroll = Math.max(0, Math.min(maxScroll, state.scrollY));
+
+  let hostText = "DEEPDEMOS ARCHIVE RECORD";
+  if (record?.source) {
+    try {
+      hostText = new URL(record.source).hostname;
+    } catch {
+      hostText = record.source;
+    }
+  }
+
+  // Build ordered SelectableTextLine table matching visual layout pixel-for-pixel
+  const lines: SelectableTextLine[] = [];
+  let paragraphSeq = 0;
+
+  const metaSelectableRuns: SelectableTextRun[] = [];
+  let metaConcat = "";
+  for (const run of metaRuns) {
+    const start = metaConcat.length;
+    metaConcat += run.text;
+    const end = metaConcat.length;
+    metaSelectableRuns.push({
+      start,
+      end,
+      font: run.font,
+      x: run.x,
+      width: run.width,
+    });
+  }
+  const metaLineIdx = lines.length;
+  lines.push({
+    text: metaConcat,
+    joinAfter: "\n",
+    font: metaFont,
+    x: padX,
+    baselineY: metaBaselineY,
+    ascent: 27,
+    descent: 8,
+    width: Math.max(0, metaX - padX),
+    scrollable: false,
+    paragraphId: paragraphSeq++,
+    runs: metaSelectableRuns,
+  });
+
+  let layoutY = bodyRect.y + 34;
+  const descTitleLineIdx = lines.length;
+  lines.push({
+    text: "描述",
+    joinAfter: "\n",
+    font: descTitleFont,
+    x: padX,
+    baselineY: layoutY,
+    ascent: 27,
+    descent: 8,
+    width: (() => {
+      c.font = descTitleFont;
+      return c.measureText("描述").width;
+    })(),
+    scrollable: true,
+    paragraphId: paragraphSeq++,
+  });
+  layoutY += descTitleH;
+
+  const descParaBase = paragraphSeq;
+  const descLineIndices: number[] = [];
+  c.font = descBodyFont;
+  for (const dl of descLines) {
+    const idx = lines.length;
+    descLineIndices.push(idx);
+    lines.push({
+      text: dl.text,
+      joinAfter: dl.joinAfter,
+      font: descBodyFont,
+      x: padX,
+      baselineY: layoutY,
+      ascent: 35,
+      descent: 11,
+      width: c.measureText(dl.text).width,
+      scrollable: true,
+      paragraphId: descParaBase + dl.paragraphOffset,
+    });
+    layoutY += 50;
+  }
+  paragraphSeq =
+    descParaBase + (descLines[descLines.length - 1]?.paragraphOffset ?? 0) + 1;
+  layoutY += gap1;
+
+  const promptTitleLineIdx = lines.length;
+  lines.push({
+    text: "第一轮提示词",
+    joinAfter: "\n",
+    font: promptTitleFont,
+    x: padX,
+    baselineY: layoutY,
+    ascent: 27,
+    descent: 8,
+    width: (() => {
+      c.font = promptTitleFont;
+      return c.measureText("第一轮提示词").width;
+    })(),
+    scrollable: true,
+    paragraphId: paragraphSeq++,
+  });
+  layoutY += promptTitleH - 12;
+
+  const promptParaBase = paragraphSeq;
+  const promptLineIndices: number[] = [];
+  let promptLayoutY = layoutY + promptBoxPad + 27;
+  c.font = promptBodyFont;
+  for (const pl of promptLines) {
+    const idx = lines.length;
+    promptLineIndices.push(idx);
+    lines.push({
+      text: pl.text,
+      joinAfter: pl.joinAfter,
+      font: promptBodyFont,
+      x: padX + 24,
+      baselineY: promptLayoutY,
+      ascent: 31,
+      descent: 10,
+      width: c.measureText(pl.text).width,
+      scrollable: true,
+      paragraphId: promptParaBase + pl.paragraphOffset,
+    });
+    promptLayoutY += 44;
+  }
+  paragraphSeq =
+    promptParaBase +
+    (promptLines[promptLines.length - 1]?.paragraphOffset ?? 0) +
+    1;
+  layoutY += promptBoxH + gap2;
+
+  const findingsTitleLineIdx = lines.length;
+  lines.push({
+    text: "档案记录",
+    joinAfter: "\n",
+    font: findingsTitleFont,
+    x: padX,
+    baselineY: layoutY,
+    ascent: 27,
+    descent: 8,
+    width: (() => {
+      c.font = findingsTitleFont;
+      return c.measureText("档案记录").width;
+    })(),
+    scrollable: true,
+    paragraphId: paragraphSeq++,
+  });
+  layoutY += findingsTitleH;
+
+  const findingsLineIndices: number[] = [];
+  c.font = findingsBodyFont;
+  for (const entryLines of findingsEntries) {
+    const entryParaBase = paragraphSeq;
+    for (const fl of entryLines) {
+      const idx = lines.length;
+      findingsLineIndices.push(idx);
+      lines.push({
+        text: fl.text,
+        joinAfter: fl.joinAfter,
+        font: findingsBodyFont,
+        x: padX,
+        baselineY: layoutY,
+        ascent: 29,
+        descent: 10,
+        width: c.measureText(fl.text).width,
+        scrollable: true,
+        paragraphId: entryParaBase + fl.paragraphOffset,
+      });
+      layoutY += 44;
+    }
+    paragraphSeq =
+      entryParaBase +
+      (entryLines[entryLines.length - 1]?.paragraphOffset ?? 0) +
+      1;
+  }
+
+  const hostLineIdx = lines.length;
+  const hostBaselineY = h - COVER_PAD - 20;
+  c.font = hostFont;
+  lines.push({
+    text: hostText,
+    joinAfter: "",
+    font: hostFont,
+    x: padX,
+    baselineY: hostBaselineY,
+    ascent: 22,
+    descent: 7,
+    width: c.measureText(hostText).width,
+    scrollable: false,
+    paragraphId: paragraphSeq++,
+  });
+
+  const normSelection = normalizeTextSelection(state.selection, lines);
+  const paintLineHighlight = (lineIndex: number) => {
+    if (!normSelection) return;
+    const rect = computeLineHighlightRect(
+      c,
+      lines[lineIndex],
+      lineIndex,
+      normSelection,
+      clampedScroll,
+    );
+    if (!rect) return;
+    c.save();
+    roundedRectPath(c, rect.x - 3, rect.y, rect.w + 6, rect.h, 4);
+    c.fillStyle = HIGHLIGHTER_YELLOW;
+    c.fill();
+    c.restore();
+  };
+
+  // Paint metadata highlight then metadata ink
+  paintLineHighlight(metaLineIdx);
+  for (const run of metaRuns) {
+    c.font = run.font;
+    c.fillStyle = run.color;
+    c.fillText(run.text, run.x, metaBaselineY);
   }
 
   let openSourceRect: RectBox | null = null;
@@ -1181,55 +1523,6 @@ export function drawDetailUnderlayCard(
   c.lineTo(w - padX, headerBottomY);
   c.stroke();
 
-  // Measure body sections for exact scroll bounds & hit testing
-  c.font = "500 35px MiSans, sans-serif";
-  const descText = record?.abstract?.trim() || "暂无作品简介。";
-  const descLines = wrapTextLines(c, descText, contentW);
-
-  c.font = "500 31px MiSans, sans-serif";
-  const promptText = resolveRecordPrompt(record);
-  const promptLines = wrapTextLines(
-    c,
-    promptText || "暂无首轮提示词。",
-    contentW - 48,
-  );
-
-  const findingsList =
-    record?.findings && record.findings.length ? [...record.findings] : [];
-  const statsLine = `评分 ${stats.sample}   ·   下载 ${stats.downloads}   ·   评论 ${stats.comments}`;
-
-  const descTitleH = 44;
-  const descBodyH = descLines.length * 50;
-  const gap1 = 32;
-  const promptTitleH = 44;
-  const promptBoxPad = 22;
-  const promptBoxH = promptBoxPad * 2 + promptLines.length * 44;
-  const gap2 = 34;
-  const findingsTitleH = 42;
-  c.font = "500 29px MiSans, sans-serif";
-  const findingsLines: string[] = [];
-  for (const item of findingsList) {
-    const wrapped = wrapTextLines(c, `•  ${item}`, contentW);
-    findingsLines.push(...wrapped);
-  }
-  findingsLines.push(...wrapTextLines(c, `•  ${statsLine}`, contentW));
-  const findingsBodyH = findingsLines.length * 44;
-
-  const totalContentH =
-    18 +
-    descTitleH +
-    descBodyH +
-    gap1 +
-    promptTitleH +
-    promptBoxH +
-    gap2 +
-    findingsTitleH +
-    findingsBodyH +
-    20;
-
-  const maxScroll = Math.max(0, totalContentH - bodyRect.h);
-  const clampedScroll = Math.max(0, Math.min(maxScroll, state.scrollY));
-
   let copyPromptRect: RectBox | null = null;
 
   c.save();
@@ -1241,22 +1534,25 @@ export function drawDetailUnderlayCard(
 
   // Section 1: 描述
   c.textAlign = "left";
+  paintLineHighlight(descTitleLineIdx);
   c.fillStyle = "#5a4e41";
-  c.font = "700 27px MiSans, sans-serif";
+  c.font = descTitleFont;
   c.fillText("描述", padX, cursorY);
   cursorY += descTitleH;
 
-  c.fillStyle = "#171410";
-  c.font = "500 35px MiSans, sans-serif";
-  for (const line of descLines) {
-    c.fillText(line, padX, cursorY);
+  for (const idx of descLineIndices) {
+    paintLineHighlight(idx);
+    c.fillStyle = "#171410";
+    c.font = descBodyFont;
+    c.fillText(lines[idx].text, padX, cursorY);
     cursorY += 50;
   }
   cursorY += gap1;
 
   // Section 2: 第一轮提示词
+  paintLineHighlight(promptTitleLineIdx);
   c.fillStyle = "#5a4e41";
-  c.font = "700 27px MiSans, sans-serif";
+  c.font = promptTitleFont;
   c.fillText("第一轮提示词", padX, cursorY);
 
   const hoverCardCopy =
@@ -1303,25 +1599,28 @@ export function drawDetailUnderlayCard(
   c.lineWidth = 1.6;
   c.stroke();
 
-  c.fillStyle = "#171410";
-  c.font = "500 31px MiSans, sans-serif";
   let pyLine = cursorY + promptBoxPad + 27;
-  for (const line of promptLines) {
-    c.fillText(line, padX + 24, pyLine);
+  for (const idx of promptLineIndices) {
+    paintLineHighlight(idx);
+    c.fillStyle = "#171410";
+    c.font = promptBodyFont;
+    c.fillText(lines[idx].text, padX + 24, pyLine);
     pyLine += 44;
   }
   cursorY += promptBoxH + gap2;
 
   // Section 3: 档案记录
+  paintLineHighlight(findingsTitleLineIdx);
   c.fillStyle = "#5a4e41";
-  c.font = "700 27px MiSans, sans-serif";
+  c.font = findingsTitleFont;
   c.fillText("档案记录", padX, cursorY);
   cursorY += findingsTitleH;
 
-  c.fillStyle = "#2b2823";
-  c.font = "500 29px MiSans, sans-serif";
-  for (const line of findingsLines) {
-    c.fillText(line, padX, cursorY);
+  for (const idx of findingsLineIndices) {
+    paintLineHighlight(idx);
+    c.fillStyle = "#2b2823";
+    c.font = findingsBodyFont;
+    c.fillText(lines[idx].text, padX, cursorY);
     cursorY += 44;
   }
 
@@ -1349,17 +1648,39 @@ export function drawDetailUnderlayCard(
   c.stroke();
 
   c.textAlign = "left";
+  paintLineHighlight(hostLineIdx);
   c.fillStyle = "rgba(92, 82, 70, 0.78)";
-  c.font = "500 22px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-  let hostText = "DEEPDEMOS ARCHIVE RECORD";
-  if (record?.source) {
-    try {
-      hostText = new URL(record.source).hostname;
-    } catch {
-      hostText = record.source;
+  c.font = hostFont;
+  c.fillText(hostText, padX, hostBaselineY);
+
+  let copySelectionRect: RectBox | null = null;
+  if (normSelection || state.selectionCopied) {
+    const hoverCopySelection = state.hovered === "card-copy-selection";
+    const selectionLabel = state.selectionCopied
+      ? "已复制 ✓"
+      : "复制选中  Ctrl+C";
+    c.textAlign = "right";
+    c.fillStyle = state.selectionCopied
+      ? "#2f523c"
+      : hoverCopySelection
+        ? "#171410"
+        : "#3d352c";
+    c.font =
+      hoverCopySelection || state.selectionCopied
+        ? "700 24px MiSans, sans-serif"
+        : "600 24px MiSans, sans-serif";
+    const sw = c.measureText(selectionLabel).width;
+    c.fillText(selectionLabel, w - padX, hostBaselineY);
+    if (hoverCopySelection && !state.selectionCopied) {
+      c.fillRect(w - padX - sw, hostBaselineY + 6, sw, 2.5);
     }
+    copySelectionRect = {
+      x: w - padX - sw - 14,
+      y: footerTopY + 4,
+      w: sw + 28,
+      h: h - COVER_PAD - footerTopY - 4,
+    };
   }
-  c.fillText(hostText, padX, h - COVER_PAD - 20);
   c.restore();
 
   // Hairline ink-well border matching photo print inner frame
@@ -1389,7 +1710,10 @@ export function drawDetailUnderlayCard(
     closeRect: null,
     copyPromptRect,
     openSourceRect,
+    copySelectionRect,
     bodyRect,
+    lines,
+    clampedScroll,
   };
 }
 
@@ -1408,6 +1732,14 @@ export function hitTestDetailUnderlayCard(
   }
   if (inRect(cx, cy, layout.copyPromptRect)) return "card-copy-prompt";
   if (inRect(cx, cy, layout.openSourceRect, 6)) return "card-open-source";
-  if (inRect(cx, cy, layout.bodyRect, 12)) return "card-body";
+  if (inRect(cx, cy, layout.copySelectionRect)) return "card-copy-selection";
+  if (
+    cx >= COVER_PAD &&
+    cx <= COVER_CANVAS_W - COVER_PAD &&
+    cy >= COVER_PAD &&
+    cy <= COVER_CANVAS_H - COVER_PAD
+  ) {
+    return "card-body";
+  }
   return null;
 }

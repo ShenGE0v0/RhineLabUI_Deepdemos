@@ -91,7 +91,7 @@
 | 冷启动首屏与加载恢复 | [index.html](../index.html)、[startup.css](../src/startup.css)、[startup-shell.ts](../src/startup-shell.ts)、[app-entry.ts](../src/app-entry.ts)、[startup.ts](../src/startup.ts) | `npm run build` + `check-startup-motion.mjs`（预览服 `5190`） |
 | 3D 总览阵列、入场与模型重排 | [scene.ts](../src/scene.ts)、[scene-fields.ts](../src/scene-fields.ts)、[archive-loop.ts](../src/archive-loop.ts)、[archive-visibility.ts](../src/archive-visibility.ts) | `npm run test:unit` + `check-rearrange.mjs`（开发服 `5191`） |
 | 卡匣材质、底槽补光与 GLSL 着色器 | [scene-materials.ts](../src/scene-materials.ts)、[scene-underlight-shaders.ts](../src/scene-underlight-shaders.ts)、[archive-slot-underlight.ts](../src/archive-slot-underlight.ts)、[archive-lighting.ts](../src/archive-lighting.ts)、[archive-overview-look.ts](../src/archive-overview-look.ts)、[archive-surfaces.ts](../src/archive-surfaces.ts) | `npx tsc --noEmit` + `check-appearance.mjs` + `check-shell.mjs` |
-| 详情镜头、3D 贴纸与原地相纸详情 | [scene-detail-camera.ts](../src/scene-detail-camera.ts)、[scene-detail-meshes.ts](../src/scene-detail-meshes.ts)、[scene-card-painting.ts](../src/scene-card-painting.ts)、[detail-card-surface.ts](../src/detail-card-surface.ts) | `npm run test:unit` + `check-detail-hover.mjs`（`5190/?scene=detail`）+ `check-detail-cover.mjs`（开发服 `5191/?scene=detail`） |
+| 详情镜头、3D 贴纸与原地相纸详情 | [scene-detail-camera.ts](../src/scene-detail-camera.ts)、[scene-detail-meshes.ts](../src/scene-detail-meshes.ts)、[scene-card-painting.ts](../src/scene-card-painting.ts)、[detail-card-surface.ts](../src/detail-card-surface.ts)、[detail-card-selection.ts](../src/detail-card-selection.ts) | `npm run test:unit` + `check-detail-hover.mjs`（`5190/?scene=detail`）+ `check-detail-cover.mjs`（开发服 `5191/?scene=detail`） |
 | 指针拖拽、惯性滑行与滚轮交互 | [scene-pointer.ts](../src/scene-pointer.ts)、[archive-drag.ts](../src/archive-drag.ts) | `check-archive-drag.mjs` + `check-detail-hover.mjs` |
 | 渲染循环、停帧复用、WebGL 丢失与画质 | [main.ts](../src/main.ts)、[scene-render.ts](../src/scene-render.ts)、[render-state.ts](../src/render-state.ts)、[render-quality.ts](../src/render-quality.ts)、[quality-renderer.ts](../src/quality-renderer.ts) | `check-render-updates.mjs` + `check-quality.mjs` + `check-pr15-port.mjs` |
 | 2D 浮层、弹窗、模型票数与微粒溶解 | [mist-etch-dissolve.ts](../src/mist-etch-dissolve.ts)、[mist-dissolve-surface.ts](../src/mist-dissolve-surface.ts)、[block-dissolve-title.ts](../src/block-dissolve-title.ts)、[clean-cover-preview.ts](../src/clean-cover-preview.ts)、[mist-dissolve-toast.ts](../src/mist-dissolve-toast.ts)、[model-votes-panel.ts](../src/model-votes-panel.ts)、[model-votes-indicator.ts](../src/model-votes-indicator.ts) | `check-model-votes.mjs` + `check-touch-layout.mjs`（预览服 `5190`） |
@@ -162,7 +162,7 @@
 
 | 改动级别 | 必跑命令 | 预期基线指标 |
 | --- | --- | --- |
-| 任意 TS/JS 改动 | `npx tsc --noEmit && npm run test:unit` | `tsc` 0 错误；`test:unit` **19/19 通过** |
+| 任意 TS/JS 改动 | `npx tsc --noEmit && npm run test:unit` | `tsc` 0 错误；`test:unit` **20/20 通过** |
 | 涉及档案数据 / URL / Store / 榜单 | `npm run test:data` | **5/5 通过**（含空内容校验、URL 白名单、Store 隔离与榜单归一化） |
 | 涉及构建、PWA 或部署 | `npm run build:cloudflare`（已内含 `npm run build`）+ 连续两次 `CF_PAGES=1` 执行 `node scripts/package-cloudflare.mjs` | 离线预缓存 **55 文件 / ~3.1 MiB**（≤ 120 文件）；Cloudflare 发行包 **814 文件**（`dist` 减 7 黑名单 + `_headers`/`404.html`）；双次 `CF_PAGES=1` 无残留报错 |
 | 涉及视觉、交互、动效或重排（需 Playwright） | 先执行 `npm run build`，再分别启动 `npm run preview -- --port 5190` 与 `npm run dev -- --port 5191`，最后运行 `npm run test:browser -- --require-browser` | 6 项浏览器脚本全过（无 Playwright 环境下本地 `npm run test:browser` 自动跳过；CI 下强制失败） |

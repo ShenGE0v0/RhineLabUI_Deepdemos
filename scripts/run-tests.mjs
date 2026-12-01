@@ -28,6 +28,7 @@ const UNIT_CHECKS = [
   ["--experimental-strip-types", "scripts/check-motion.mjs"],
   ["--experimental-strip-types", "scripts/check-motion-preferences.mjs"],
   ["--experimental-strip-types", "scripts/check-pr15-port.mjs"],
+  ["--experimental-strip-types", "--test", "scripts/check-detail-selection.mjs"],
   ["--test", "scripts/check-pwa-redirect.mjs"],
 ];
 

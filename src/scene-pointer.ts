@@ -68,6 +68,14 @@ export interface ScenePointerHost {
   setDetailHover(hit: DetailHotspot | null): void;
   handleDetailHotspotClick(hit: DetailHotspot | null): void;
   scrollDetailCard(delta: number): void;
+  beginDetailTextSelection(
+    clientX: number,
+    clientY: number,
+    options: { shiftKey: boolean; clickCount: number },
+  ): boolean;
+  updateDetailTextSelection(clientX: number, clientY: number): void;
+  finishDetailTextSelection(moved: boolean): void;
+  clearDetailTextSelection(): void;
   stopMomentum(): void;
   finishIntro(): void;
   finishRearrange(): void;
@@ -96,11 +104,16 @@ export function bindScenePointerEvents(
   let moved = false;
   let browse = false;
   let touchCardScroll = false;
+  let selectingDetailText = false;
   let previousY = 0;
   let cancelled = false;
   let startTrack = { lane: 0, row: 0 };
   let wheelTotal = 0;
   let wheelTime = 0;
+  let lastCardClickTime = 0;
+  let lastCardClickX = 0;
+  let lastCardClickY = 0;
+  let cardClickCount = 0;
   const pointers = new Set<number>();
   // 保留最后一次鼠标悬停或松手位置，旋转落定后用它补算一次。
   let lastPointer: HoverSample | null = null;
@@ -142,11 +155,13 @@ export function bindScenePointerEvents(
       const hit = host.pickDetailHotspot(e.clientX, e.clientY);
       host.setDetailHover(hit);
       canvas.style.cursor =
-        hit && hit !== "card-body"
-          ? "pointer"
-          : host.getCanInspect()
-            ? "grab"
-            : "default";
+        hit === "card-body"
+          ? "text"
+          : hit
+            ? "pointer"
+            : host.getCanInspect()
+              ? "grab"
+              : "default";
     }
   };
 
@@ -172,6 +187,10 @@ export function bindScenePointerEvents(
     host.setHoldingArchive(false);
     browse = false;
     touchCardScroll = false;
+    if (selectingDetailText) {
+      selectingDetailText = false;
+      host.finishDetailTextSelection(true);
+    }
     host.setHover(null);
     host.setDetailHover(null);
     canvas.style.cursor =
@@ -258,7 +277,48 @@ export function bindScenePointerEvents(
           ? host.pickDetailHotspot(e.clientX, e.clientY)
           : null;
       touchCardScroll = hit?.startsWith("card-") ?? false;
-      host.setDragging(!browse && host.getCanInspect() && !touchCardScroll);
+      let startedTextSelection = false;
+      if (
+        !browse &&
+        host.getCanInspect() &&
+        host.getDetailDrawerOpen() &&
+        e.pointerType !== "touch"
+      ) {
+        const now = e.timeStamp || performance.now();
+        if (
+          now - lastCardClickTime <= 420 &&
+          Math.hypot(e.clientX - lastCardClickX, e.clientY - lastCardClickY) <=
+            8
+        ) {
+          cardClickCount = (cardClickCount % 3) + 1;
+        } else {
+          cardClickCount = 1;
+        }
+        lastCardClickTime = now;
+        lastCardClickX = e.clientX;
+        lastCardClickY = e.clientY;
+        startedTextSelection = host.beginDetailTextSelection(
+          e.clientX,
+          e.clientY,
+          { shiftKey: e.shiftKey, clickCount: cardClickCount },
+        );
+      }
+      selectingDetailText = startedTextSelection;
+      if (!selectingDetailText && !browse && host.getCanInspect()) {
+        const downHit = host.pickDetailHotspot(e.clientX, e.clientY);
+        if (!downHit || downHit === "card-body") {
+          host.clearDetailTextSelection();
+        }
+      }
+      host.setDragging(
+        !browse &&
+          host.getCanInspect() &&
+          !touchCardScroll &&
+          !selectingDetailText,
+      );
+      if (selectingDetailText) {
+        canvas.style.cursor = "text";
+      }
       startTrack = {
         lane: host.getColumnCamera().value,
         row: host.getRail().value,
@@ -305,6 +365,10 @@ export function bindScenePointerEvents(
           host.scrollDetailCard((previousY - e.clientY) * 3);
           previousY = e.clientY;
         }
+        return;
+      }
+      if (selectingDetailText) {
+        host.updateDetailTextSelection(e.clientX, e.clientY);
         return;
       }
       if (host.getDragging() && host.getCanInspect()) {
@@ -362,6 +426,9 @@ export function bindScenePointerEvents(
             }
           }
         }
+      } else if (!cancelled && !browse && selectingDetailText) {
+        selectingDetailText = false;
+        host.finishDetailTextSelection(moved);
       } else if (
         !cancelled &&
         !browse &&

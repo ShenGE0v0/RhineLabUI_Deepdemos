@@ -64,7 +64,7 @@
 | TypeScript 静态类型检查 | `npx tsc --noEmit` |
 | 校验无数据仓库空结构 | `npm run export:archives` |
 | 校验无数据约束、数据结构与本地测试机制 | `npm run check:content` |
-| 运行全部纯 Node 单元与逻辑检查（19 项） | `npm run test:unit` |
+| 运行全部纯 Node 单元与逻辑检查（20 项） | `npm run test:unit` |
 | 运行数据导出与数据层全量校验 | `npm run test:data` |
 | 运行浏览器端回归套件（需 Playwright） | `npm run test:browser`（本地缺依赖时跳过；CI 或 `-- --require-browser` 下失败） |
 | 构建网页版 + PWA 资源清单 | `npm run build` |

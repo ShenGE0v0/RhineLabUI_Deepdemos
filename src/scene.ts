@@ -52,6 +52,7 @@ import {
   COVER_H,
   COVER_LOCAL_X,
   COVER_LOCAL_Y,
+  COVER_PAD,
   COVER_W,
   STICKER_CANVAS_H,
   STICKER_CANVAS_W,
@@ -75,6 +76,16 @@ import {
   type PulloutCardLayout,
   type ShowcaseStatRects,
 } from "./detail-card-surface";
+import {
+  expandParagraphSelection,
+  expandWordSelection,
+  extractSelectedText,
+  hasNonEmptySelection,
+  hitTestSelectionPoint,
+  selectAllSelection,
+  selectionPointsEqual,
+  type DetailTextSelection,
+} from "./detail-card-selection";
 import {
   modelProvider,
   modelProviderAssetPath,
@@ -577,6 +588,7 @@ export class ArchiveScene {
       window.clearTimeout(this.detailCopiedTimer);
       this.detailCopiedTimer = 0;
     }
+    this.clearDetailTextSelectionState(false);
     this.detailUnderlayTexture?.dispose();
     this.detailUnderlayTexture = undefined;
     this.detailPulloutLayout = null;
@@ -1210,6 +1222,12 @@ export class ArchiveScene {
   private detailCardScrollY = 0;
   private detailCopiedRecord?: ArchiveRecord;
   private detailCopiedTimer = 0;
+  private detailTextSelection: DetailTextSelection | null = null;
+  private detailTextSelecting = false;
+  private detailTextDragClient: { x: number; y: number } | null = null;
+  private detailTextAutoScrollSpeed = 0;
+  private detailSelectionCopied = false;
+  private detailSelectionCopiedTimer = 0;
   private detailUnderlayCanvas = document.createElement("canvas");
   private detailUnderlayTexture?: THREE.CanvasTexture;
   private detailPulloutLayout: PulloutCardLayout | null = null;
@@ -1304,6 +1322,7 @@ export class ArchiveScene {
   onNavigate?: (axis: "row" | "lane", direction: number) => void;
   onIntroChange?: (active: boolean) => void;
   onCopyPrompt?: (text: string) => Promise<boolean>;
+  onCopySelection?: (text: string) => Promise<boolean>;
   onDetailCardOpenChange?: () => void;
   constructor(
     private container: HTMLElement,
@@ -2102,7 +2121,32 @@ export class ArchiveScene {
         this.detailCopiedRecord === this.data.records[this.selectedIndex],
       scrollY: this.detailCardScrollY,
       interactive,
+      selection: interactive ? this.detailTextSelection : null,
+      selectionCopied: interactive && this.detailSelectionCopied,
     };
+  }
+  private clearDetailTextSelectionState(redraw = true) {
+    this.detailTextSelecting = false;
+    this.detailTextDragClient = null;
+    this.detailTextAutoScrollSpeed = 0;
+    const hadState =
+      this.detailTextSelection !== null ||
+      this.detailSelectionCopied ||
+      this.detailSelectionCopiedTimer !== 0;
+    this.detailTextSelection = null;
+    this.detailSelectionCopied = false;
+    if (this.detailSelectionCopiedTimer) {
+      window.clearTimeout(this.detailSelectionCopiedTimer);
+      this.detailSelectionCopiedTimer = 0;
+    }
+    if (
+      redraw &&
+      hadState &&
+      this.isDetailBadgeActive() &&
+      (this.detailDrawerOpen || this.detailCoverDissolveMode !== "visible")
+    ) {
+      this.redrawDetailUnderlayCard();
+    }
   }
   private redrawDetailUnderlayCard() {
     if (!this.detailUnderlayTexture || !this.loaded) return;
@@ -2153,7 +2197,9 @@ export class ArchiveScene {
         h === "downloads" ||
         h === "comments";
       const isUnderlayHotspot = (h: DetailHotspot | null) =>
-        h === "card-copy-prompt" || h === "card-open-source";
+        h === "card-copy-prompt" ||
+        h === "card-open-source" ||
+        h === "card-copy-selection";
       if (isStickerHotspot(prev) || isStickerHotspot(next)) {
         this.redrawDetailSticker();
       }
@@ -2196,13 +2242,17 @@ export class ArchiveScene {
         this.setDetailHover(null);
       }
       this.redrawDetailUnderlayCard();
-    } else if (
-      this.detailHoveredHotspot === "card-body" ||
-      this.detailHoveredHotspot === "card-copy-prompt" ||
-      this.detailHoveredHotspot === "card-open-source" ||
-      this.detailHoveredHotspot === "card-close"
-    ) {
-      this.setDetailHover(null);
+    } else {
+      this.clearDetailTextSelectionState(prev);
+      if (
+        this.detailHoveredHotspot === "card-body" ||
+        this.detailHoveredHotspot === "card-copy-prompt" ||
+        this.detailHoveredHotspot === "card-open-source" ||
+        this.detailHoveredHotspot === "card-copy-selection" ||
+        this.detailHoveredHotspot === "card-close"
+      ) {
+        this.setDetailHover(null);
+      }
     }
     this.updateCoverDissolve(0, !this.motion.surfaceTransitions || document.hidden);
     this.handleDetailToggleOpenChange(prev, next);
@@ -2262,12 +2312,296 @@ export class ArchiveScene {
       void this.copyDetailPrompt();
       return;
     }
+    if (hit === "card-copy-selection") {
+      void this.copySelectedDetailText();
+      return;
+    }
     if (hit === "card-open-source" || hit === "cover") {
       const source = sanitizeHttpUrl(record?.source);
       if (source) {
         window.open(source, "_blank", "noopener,noreferrer");
       }
     }
+  }
+  private pickDetailCardCanvasPoint(
+    clientX: number,
+    clientY: number,
+    clampToPlane = false,
+  ): { cx: number; cy: number } | null {
+    if (
+      !this.loaded ||
+      this.modelBounds.isEmpty() ||
+      !this.detailCoverGroup ||
+      !this.detailCoverGroup.visible ||
+      !this.detailDrawerOpen ||
+      this.detailCoverDissolveMode !== "hidden" ||
+      this.usePortraitDetailSheet() ||
+      !this.detailPulloutLayout
+    ) {
+      return null;
+    }
+    const r = this.canvasRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    this.cursor.set(
+      ((clientX - r.left) / r.width) * 2 - 1,
+      (-(clientY - r.top) / r.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(this.cursor, this.camera);
+    this.detailCoverGroup.updateMatrixWorld(true);
+    if (Math.abs(this.detailCoverGroup.matrixWorld.determinant()) < 1e-12) {
+      return null;
+    }
+    this.pickInvMatrix.copy(this.detailCoverGroup.matrixWorld).invert();
+    this.pickLocalRay.copy(this.raycaster.ray).applyMatrix4(this.pickInvMatrix);
+    this.detailPickPlane.set(new THREE.Vector3(0, 0, 1), 0);
+    if (
+      this.pickLocalRay.direction.z >= -0.15 ||
+      !this.pickLocalRay.intersectPlane(
+        this.detailPickPlane,
+        this.detailPickPoint,
+      )
+    ) {
+      return null;
+    }
+    if (
+      !clampToPlane &&
+      (Math.abs(this.detailPickPoint.x) > COVER_W / 2 ||
+        Math.abs(this.detailPickPoint.y) > COVER_H / 2)
+    ) {
+      return null;
+    }
+    return {
+      cx:
+        ((this.detailPickPoint.x + COVER_W / 2) / COVER_W) * COVER_CANVAS_W,
+      cy:
+        ((COVER_H / 2 - this.detailPickPoint.y) / COVER_H) * COVER_CANVAS_H,
+    };
+  }
+  private beginDetailTextSelection(
+    clientX: number,
+    clientY: number,
+    options: { shiftKey: boolean; clickCount: number },
+  ): boolean {
+    const pt = this.pickDetailCardCanvasPoint(clientX, clientY, false);
+    const layout = this.detailPulloutLayout;
+    if (!pt || !layout || !layout.lines.length) return false;
+    const hit = hitTestDetailUnderlayCard(pt.cx, pt.cy, layout);
+    if (hit !== "card-body") return false;
+    const ctx = this.detailUnderlayCanvas.getContext("2d", {
+      willReadFrequently: true,
+    });
+    if (!ctx) return false;
+    const point = hitTestSelectionPoint(
+      ctx,
+      layout.lines,
+      pt.cx,
+      pt.cy,
+      layout.clampedScroll,
+      layout.bodyRect,
+    );
+    if (!point) return false;
+
+    const hadNonEmpty = hasNonEmptySelection(
+      this.detailTextSelection,
+      layout.lines,
+    );
+    this.detailTextSelecting = true;
+    this.detailTextDragClient = { x: clientX, y: clientY };
+    this.detailTextAutoScrollSpeed = 0;
+    this.lastInteraction = this.clock;
+    if (this.detailSelectionCopiedTimer) {
+      window.clearTimeout(this.detailSelectionCopiedTimer);
+      this.detailSelectionCopiedTimer = 0;
+    }
+    const wasCopied = this.detailSelectionCopied;
+    this.detailSelectionCopied = false;
+
+    if (options.clickCount === 2) {
+      this.detailTextSelection = expandWordSelection(layout.lines, point) ?? {
+        anchor: point,
+        focus: point,
+      };
+      this.redrawDetailUnderlayCard();
+      return true;
+    }
+    if (options.clickCount === 3) {
+      this.detailTextSelection = expandParagraphSelection(
+        layout.lines,
+        point,
+      ) ?? {
+        anchor: point,
+        focus: point,
+      };
+      this.redrawDetailUnderlayCard();
+      return true;
+    }
+    if (options.shiftKey && this.detailTextSelection) {
+      if (
+        !selectionPointsEqual(this.detailTextSelection.focus, point) ||
+        wasCopied
+      ) {
+        this.detailTextSelection = {
+          anchor: this.detailTextSelection.anchor,
+          focus: point,
+        };
+        this.redrawDetailUnderlayCard();
+      }
+      return true;
+    }
+
+    this.detailTextSelection = { anchor: point, focus: point };
+    if (hadNonEmpty || wasCopied) {
+      this.redrawDetailUnderlayCard();
+    }
+    return true;
+  }
+  private updateDetailTextSelection(clientX: number, clientY: number) {
+    if (!this.detailTextSelecting || !this.detailTextSelection) return;
+    this.detailTextDragClient = { x: clientX, y: clientY };
+    this.lastInteraction = this.clock;
+    const raw = this.pickDetailCardCanvasPoint(clientX, clientY, true);
+    const layout = this.detailPulloutLayout;
+    if (!raw || !layout || !layout.lines.length) {
+      this.detailTextAutoScrollSpeed = 0;
+      return;
+    }
+    if (layout.maxScroll > 0) {
+      if (raw.cy < layout.bodyRect.y + 18 && this.detailCardScrollY > 0) {
+        const over = Math.min(180, layout.bodyRect.y + 18 - raw.cy);
+        this.detailTextAutoScrollSpeed = -(260 + over * 5);
+      } else if (
+        raw.cy > layout.bodyRect.y + layout.bodyRect.h - 18 &&
+        this.detailCardScrollY < layout.maxScroll
+      ) {
+        const over = Math.min(
+          180,
+          raw.cy - (layout.bodyRect.y + layout.bodyRect.h - 18),
+        );
+        this.detailTextAutoScrollSpeed = 260 + over * 5;
+      } else {
+        this.detailTextAutoScrollSpeed = 0;
+      }
+    } else {
+      this.detailTextAutoScrollSpeed = 0;
+    }
+    const ctx = this.detailUnderlayCanvas.getContext("2d", {
+      willReadFrequently: true,
+    });
+    if (!ctx) return;
+    const clampedCx = THREE.MathUtils.clamp(
+      raw.cx,
+      COVER_PAD,
+      COVER_CANVAS_W - COVER_PAD,
+    );
+    const clampedCy = THREE.MathUtils.clamp(
+      raw.cy,
+      COVER_PAD,
+      COVER_CANVAS_H - COVER_PAD,
+    );
+    const point = hitTestSelectionPoint(
+      ctx,
+      layout.lines,
+      clampedCx,
+      clampedCy,
+      layout.clampedScroll,
+      layout.bodyRect,
+    );
+    if (!point) return;
+    if (!selectionPointsEqual(this.detailTextSelection.focus, point)) {
+      this.detailTextSelection = {
+        anchor: this.detailTextSelection.anchor,
+        focus: point,
+      };
+      if (this.detailSelectionCopied) {
+        this.detailSelectionCopied = false;
+        if (this.detailSelectionCopiedTimer) {
+          window.clearTimeout(this.detailSelectionCopiedTimer);
+          this.detailSelectionCopiedTimer = 0;
+        }
+      }
+      this.redrawDetailUnderlayCard();
+    }
+  }
+  private finishDetailTextSelection(_moved: boolean) {
+    this.detailTextSelecting = false;
+    this.detailTextDragClient = null;
+    this.detailTextAutoScrollSpeed = 0;
+    if (
+      this.detailTextSelection &&
+      selectionPointsEqual(
+        this.detailTextSelection.anchor,
+        this.detailTextSelection.focus,
+      )
+    ) {
+      this.detailTextSelection = null;
+    }
+  }
+  public clearDetailTextSelection() {
+    this.clearDetailTextSelectionState(true);
+  }
+  public getSelectedDetailText(): string {
+    if (
+      !this.detailDrawerOpen ||
+      this.detailCoverDissolveMode !== "hidden" ||
+      this.usePortraitDetailSheet() ||
+      !this.detailPulloutLayout ||
+      !this.detailTextSelection
+    ) {
+      return "";
+    }
+    return extractSelectedText(
+      this.detailPulloutLayout.lines,
+      this.detailTextSelection,
+    );
+  }
+  public selectAllDetailText(): boolean {
+    if (
+      !this.detailDrawerOpen ||
+      this.detailCoverDissolveMode !== "hidden" ||
+      this.usePortraitDetailSheet() ||
+      !this.detailPulloutLayout
+    ) {
+      return false;
+    }
+    const next = selectAllSelection(this.detailPulloutLayout.lines);
+    if (!next) return false;
+    this.detailTextSelection = next;
+    this.detailSelectionCopied = false;
+    if (this.detailSelectionCopiedTimer) {
+      window.clearTimeout(this.detailSelectionCopiedTimer);
+      this.detailSelectionCopiedTimer = 0;
+    }
+    this.lastInteraction = this.clock;
+    this.redrawDetailUnderlayCard();
+    return true;
+  }
+  public markDetailSelectionCopied() {
+    if (this.disposed || !this.getSelectedDetailText()) return;
+    this.detailSelectionCopied = true;
+    if (this.detailSelectionCopiedTimer) {
+      window.clearTimeout(this.detailSelectionCopiedTimer);
+    }
+    this.detailSelectionCopiedTimer = window.setTimeout(() => {
+      this.detailSelectionCopiedTimer = 0;
+      this.detailSelectionCopied = false;
+      if (
+        !this.disposed &&
+        this.isDetailBadgeActive() &&
+        (this.detailDrawerOpen || this.detailCoverDissolveMode !== "visible")
+      ) {
+        this.redrawDetailUnderlayCard();
+      }
+    }, 1800);
+    if (this.isDetailBadgeActive()) {
+      this.redrawDetailUnderlayCard();
+    }
+  }
+  public async copySelectedDetailText() {
+    if (this.disposed || !this.targetDetail) return;
+    const text = this.getSelectedDetailText();
+    if (!text || !(await this.onCopySelection?.(text))) return;
+    if (this.disposed || !this.targetDetail || !this.detailDrawerOpen) return;
+    this.markDetailSelectionCopied();
   }
   private pickDetailHotspot(
     clientX: number,
@@ -2511,6 +2845,7 @@ export class ArchiveScene {
     this.dragging = false;
     this.detailHoverRefreshPending = false;
     if (mode !== "detail") {
+      this.clearDetailTextSelectionState(false);
       this.setDetailCardOpen(false);
       this.resetCoverDissolveToVisible();
       this.detailCardScrollY = 0;
@@ -2832,6 +3167,7 @@ export class ArchiveScene {
       this.detailCoverFullDirty = true;
     }
     if (indexChanged) {
+      this.clearDetailTextSelectionState(false);
       this.setDetailCardOpen(false);
       this.resetCoverDissolveToVisible();
       this.detailCardScrollY = 0;
@@ -2855,6 +3191,7 @@ export class ArchiveScene {
     this.cardPhotoSrc.clear();
     this.cardPhotoTokens.clear();
     this.cardStatsOverrides.clear();
+    this.clearDetailTextSelectionState(false);
     this.detailPulloutLayout = null;
     this.resetCoverDissolveToVisible();
     for (let corner = 0; corner < this.detailStickerCornerPeel.length; corner++) {
@@ -3274,7 +3611,10 @@ export class ArchiveScene {
         this.isDetailBadgeActive() &&
         (this.detailDrawerOpen || this.detailCoverDissolveMode !== "visible")
       ) {
+        this.clearDetailTextSelectionState(false);
         this.redrawDetailUnderlayCard();
+      } else {
+        this.clearDetailTextSelectionState(false);
       }
     }
     this.renderState.invalidate();
@@ -4221,6 +4561,11 @@ export class ArchiveScene {
       setDetailHover: (hit) => this.setDetailHover(hit),
       handleDetailHotspotClick: (hit) => this.handleDetailHotspotClick(hit),
       scrollDetailCard: (delta) => this.scrollDetailCard(delta),
+      beginDetailTextSelection: (x, y, options) =>
+        this.beginDetailTextSelection(x, y, options),
+      updateDetailTextSelection: (x, y) => this.updateDetailTextSelection(x, y),
+      finishDetailTextSelection: (moved) => this.finishDetailTextSelection(moved),
+      clearDetailTextSelection: () => this.clearDetailTextSelection(),
       stopMomentum: () => this.stopMomentum(),
       finishIntro: () => this.finishIntro(),
       finishRearrange: () => this.finishRearrange(),
@@ -4245,6 +4590,17 @@ export class ArchiveScene {
     // compile or upload frame therefore delays the crest instead of skipping it.
     this.pulseClock += dt;
     this.flushHover();
+    if (
+      this.detailTextSelecting &&
+      this.detailTextAutoScrollSpeed !== 0 &&
+      this.detailTextDragClient
+    ) {
+      this.scrollDetailCard(this.detailTextAutoScrollSpeed * dt);
+      this.updateDetailTextSelection(
+        this.detailTextDragClient.x,
+        this.detailTextDragClient.y,
+      );
+    }
     this.flushOverviewBadge();
     this.flushDetailCover();
     this.slotUnderlights.update(dt, !this.motion.selectionTransition);
@@ -5822,6 +6178,13 @@ export class ArchiveScene {
   }
   /** True once consecutive frames reuse exact state with zero WebGL draws, or while WebGL context is lost. */
   get isSettled() {
+    if (
+      !this.contextLost &&
+      this.detailTextSelecting &&
+      this.detailTextAutoScrollSpeed !== 0
+    ) {
+      return false;
+    }
     return (
       this.contextLost ||
       (this.consecutiveReusedFrames >= 2 && !this.renderState.isDirty)
@@ -5946,6 +6309,13 @@ export class ArchiveScene {
       detailCardOpen: this.detailDrawerOpen,
       detailDrawer: Math.round(this.detailDrawer.value * 1000) / 1000,
       detailHover: this.detailHoveredHotspot,
+      detailSelection: (() => {
+        const selectedText = this.getSelectedDetailText();
+        return {
+          active: selectedText.length > 0,
+          length: selectedText.length,
+        };
+      })(),
       detailToggle: {
         state: this.detailToggleMode,
         visibility: Math.round(this.detailToggleVisibility * 1000) / 1000,

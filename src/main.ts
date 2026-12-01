@@ -1244,7 +1244,10 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     return;
   }
-  const typing = e.target instanceof HTMLInputElement;
+  const typing =
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLTextAreaElement ||
+    (e.target instanceof HTMLElement && e.target.isContentEditable);
   if (e.key === "Escape") {
     if (modal) closeModal();
     else if (mode === "detail") {
@@ -1280,7 +1283,8 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (typing || modal || !ready) return;
-  if (e.key === "/") {
+  const hasModifier = e.ctrlKey || e.metaKey || e.altKey;
+  if (!hasModifier && e.key === "/") {
     e.preventDefault();
     openModal();
   }
@@ -1288,6 +1292,20 @@ document.addEventListener("keydown", (e) => {
     detailAccess.contains(document.activeElement) ||
     mobileSheet.contains(document.activeElement)
   ) return;
+  if (
+    (e.ctrlKey || e.metaKey) &&
+    !e.altKey &&
+    !e.shiftKey &&
+    e.key.toLowerCase() === "a" &&
+    mode === "detail" &&
+    scene?.isDetailCardOpen
+  ) {
+    if (scene.selectAllDetailText()) {
+      e.preventDefault();
+    }
+    return;
+  }
+  if (hasModifier) return;
   if (e.key === "ArrowLeft") {
     e.preventDefault();
     stepColumn(-1);
@@ -1446,13 +1464,10 @@ function bindScene(scene: ArchiveScene) {
     syncDetailAccess();
     syncMobileDetailSheet();
   };
-  scene.onCopyPrompt = async (text) => {
-    const targetRecord = records[selected];
+  const copyTextToClipboard = async (text: string): Promise<boolean> => {
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
-        notify("已复制第一轮提示词");
-        showMobileSheetCopyFeedback(targetRecord);
         return true;
       }
     } catch {
@@ -1477,11 +1492,46 @@ function bindScene(scene: ArchiveScene) {
         previousFocus.focus({ preventScroll: true });
       }
     }
+    return copied;
+  };
+  scene.onCopyPrompt = async (text) => {
+    const targetRecord = records[selected];
+    const copied = await copyTextToClipboard(text);
     if (copied) showMobileSheetCopyFeedback(targetRecord);
     notify(copied ? "已复制第一轮提示词" : "复制失败，请检查浏览器剪贴板权限");
     return copied;
   };
+  scene.onCopySelection = async (text) => {
+    const copied = await copyTextToClipboard(text);
+    notify(copied ? "已复制选中文本" : "复制失败，请检查浏览器剪贴板权限");
+    return copied;
+  };
 }
+const onDocumentCopy = (e: ClipboardEvent) => {
+  if (!started || mode !== "detail" || !scene?.isDetailCardOpen || modal) return;
+  const active = document.activeElement;
+  if (
+    active instanceof HTMLInputElement ||
+    active instanceof HTMLTextAreaElement ||
+    (active instanceof HTMLElement && active.isContentEditable)
+  ) {
+    return;
+  }
+  const domSelection = window.getSelection()?.toString() ?? "";
+  if (domSelection.length > 0) return;
+  const selectedText = scene.getSelectedDetailText();
+  if (!selectedText) return;
+  if (e.clipboardData) {
+    e.clipboardData.setData("text/plain", selectedText);
+    e.preventDefault();
+    scene.markDetailSelectionCopied();
+    notify("已复制选中文本");
+  } else {
+    e.preventDefault();
+    void scene.copySelectedDetailText();
+  }
+};
+document.addEventListener("copy", onDocumentCopy);
 
 function prewarmDatasetProviders() {
   if (reviewParams.get("scene") === "detail") return;
@@ -1781,6 +1831,7 @@ declare global {
 window.rhine = rhine;
 if (import.meta.hot)
   import.meta.hot.dispose(() => {
+    document.removeEventListener("copy", onDocumentCopy);
     reducedMotionQuery?.removeEventListener?.("change", onSystemMotionChange);
     coverStateObserver.disconnect();
     clearMobileSheetCopyFeedback();
