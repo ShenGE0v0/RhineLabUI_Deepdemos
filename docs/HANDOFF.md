@@ -8,7 +8,7 @@
 | 维护范围 | 仅网页端（含 PWA 与 Cloudflare Pages / Vercel 静态部署）；桌面壁纸端与音频系统已移除 |
 | 技术栈 | TypeScript + Three.js + Vite + 原生 DOM/SVG/Canvas（**禁止引入前端 UI 框架，禁止启用前端/动效 Skill**） |
 | 运行环境 | Node.js `>= 20.19`（20.x）或 `>= 22.12`（运行 `test:unit` / `test:data` 需含 `--experimental-strip-types` 的 Node `>= 22.12`）；浏览器需支持 WebGL 2 |
-| 代码基线 | 以 `git log -1` 为准（最新主线里程碑：`6031517` 审计 I1 → `1621c4c` 审计 I2/I3 结构解耦与缓存分层） |
+| 代码基线 | 以 `git log -1` 为准（当前 `59c1d89`；里程碑链：`6031517` 审计 I1 → `1621c4c` 审计 I2/I3 结构解耦与缓存分层 → `017ba54` 平面模切相纸封面 → `59c1d89` 同区原地相纸详情） |
 | 核心 3D 资产 | [archive-cassette.glb](../public/assets/archive-cassette.glb) · SHA-256：`3709431D763F8BE1B7975DBA1614B690C6AF41D2D121F2C4E6CE326D2973C830` |
 
 ---
@@ -67,7 +67,7 @@
                                    └── 3D 场景层: src/scene.ts (ArchiveScene 状态机，注入 ArchiveDataSource)
                                               ├─ scene-fields.ts            (常量/波浪/重排数学)
                                               ├─ scene-underlight-shaders.ts (底槽补光与表面 GLSL 补丁)
-                                              ├─ scene-detail-meshes.ts     (3D 贴纸/抽出卡/微蚀开关)
+                                              ├─ scene-detail-meshes.ts     (3D 贴纸/相纸详情/微蚀开关)
                                               ├─ scene-detail-camera.ts     (详情恒定长焦取景)
                                               ├─ scene-card-painting.ts     (纯文本 Canvas 卡面/悬停卡/标签；贴纸由 detail-card-surface.ts 绘制)
                                               ├─ scene-materials.ts         (卡匣材质配置与阴影源选择)
@@ -91,7 +91,7 @@
 | 冷启动首屏与加载恢复 | [index.html](../index.html)、[startup.css](../src/startup.css)、[startup-shell.ts](../src/startup-shell.ts)、[startup.ts](../src/startup.ts) | `npm run build` + `check-startup-motion.mjs`（预览服 `5190`） |
 | 3D 总览阵列、入场与模型重排 | [scene.ts](../src/scene.ts)、[scene-fields.ts](../src/scene-fields.ts)、[archive-loop.ts](../src/archive-loop.ts)、[archive-visibility.ts](../src/archive-visibility.ts) | `npm run test:unit` + `check-rearrange.mjs`（开发服 `5191`） |
 | 卡匣材质、底槽补光与 GLSL 着色器 | [scene-materials.ts](../src/scene-materials.ts)、[scene-underlight-shaders.ts](../src/scene-underlight-shaders.ts)、[archive-slot-underlight.ts](../src/archive-slot-underlight.ts)、[archive-lighting.ts](../src/archive-lighting.ts)、[archive-overview-look.ts](../src/archive-overview-look.ts)、[archive-surfaces.ts](../src/archive-surfaces.ts) | `npx tsc --noEmit` + `check-appearance.mjs` + `check-shell.mjs` |
-| 详情镜头、3D 贴纸与右侧抽出详情卡 | [scene-detail-camera.ts](../src/scene-detail-camera.ts)、[scene-detail-meshes.ts](../src/scene-detail-meshes.ts)、[scene-card-painting.ts](../src/scene-card-painting.ts)、[detail-card-surface.ts](../src/detail-card-surface.ts) | `npm run test:unit` + `check-detail-hover.mjs`（`5190/?scene=detail`） |
+| 详情镜头、3D 贴纸与原地相纸详情 | [scene-detail-camera.ts](../src/scene-detail-camera.ts)、[scene-detail-meshes.ts](../src/scene-detail-meshes.ts)、[scene-card-painting.ts](../src/scene-card-painting.ts)、[detail-card-surface.ts](../src/detail-card-surface.ts) | `npm run test:unit` + `check-detail-hover.mjs`（`5190/?scene=detail`）+ `check-detail-cover.mjs`（开发服 `5191/?scene=detail`） |
 | 指针拖拽、惯性滑行与滚轮交互 | [scene-pointer.ts](../src/scene-pointer.ts)、[archive-drag.ts](../src/archive-drag.ts) | `check-archive-drag.mjs` + `check-detail-hover.mjs` |
 | 渲染循环、停帧复用、WebGL 丢失与画质 | [main.ts](../src/main.ts)、[scene-render.ts](../src/scene-render.ts)、[render-state.ts](../src/render-state.ts)、[render-quality.ts](../src/render-quality.ts)、[quality-renderer.ts](../src/quality-renderer.ts) | `check-render-updates.mjs` + `check-quality.mjs` + `check-pr15-port.mjs` |
 | 2D 浮层、弹窗、模型票数与微粒溶解 | [mist-etch-dissolve.ts](../src/mist-etch-dissolve.ts)、[mist-dissolve-surface.ts](../src/mist-dissolve-surface.ts)、[block-dissolve-title.ts](../src/block-dissolve-title.ts)、[clean-cover-preview.ts](../src/clean-cover-preview.ts)、[mist-dissolve-toast.ts](../src/mist-dissolve-toast.ts)、[model-votes-panel.ts](../src/model-votes-panel.ts)、[model-votes-indicator.ts](../src/model-votes-indicator.ts) | `check-model-votes.mjs` + `check-touch-layout.mjs`（预览服 `5190`） |
@@ -114,11 +114,13 @@
 - **CanvasTexture 朝向**：贴到 glTF 网格 UV 的手动 `CanvasTexture` 需对齐左上角 UV 原点（`flipY = false`）；`PlaneGeometry` 详情表面贴图统一复用 [scene-detail-meshes.ts](../src/scene-detail-meshes.ts) 的 `createDetailSurfaceTexture()`（`flipY = false` 配合 `repeat.y = -1` / `offset.y = 1`）；[scene.ts](../src/scene.ts) 现有卡面/徽章画布贴图保持默认 `flipY = true`，切勿盲目改动。
 - **指针绑定不得快照可变字段**：`ArchiveScene` 运行期会重赋值 `columnCamera`、`rail`、`coordinateOrigin` 与 `motion`；[scene-pointer.ts](../src/scene-pointer.ts) 必须始终通过 `ScenePointerHost` 的 getter（`getColumnCamera()` 等）实时读取，严禁在构造期按值捕获引用。
 - **重排三帧缓存刷清**：模型重排 `swap` 分为 `swapStage 1 → 2 → 3`（首帧切态与应用覆盖、次帧释放旧缓存且 `overviewBadgeUniform.value` 保持 `hoverBadgeFallback` 防闪回、第三帧重绘绑定并清零 `overviewBadgeDirty`），任何提前打断必须走 `finishRearrange()` 兜底。
+- **相纸详情原地融换**：桌面与横屏的详情只能复用同一张 `DetailCoverSticker` 纸卡，在**内框**区域内原地融换「相纸照片 ↔ 暖棉纸正文」（蚀刻网格与时长以 [DESIGN.md](DESIGN.md) §6 为唯一真相）；纸卡外框白边、纸背与接触投影不得位移，[scene-detail-camera.ts](../src/scene-detail-camera.ts) 的 `solveFixedDetailCameraPose()` 不得再因 `drawer` 侧移重构图（`drawer` 仅对竖屏阅读层的 `frameCenterY` / `frameHeight` 生效），中途反向必须沿用当前蚀刻进度。
 - **数据源依赖注入**：[scene.ts](../src/scene.ts) 与全部 `src/scene-*.ts` 必须经由注入的 `this.data`（`ArchiveDataSource`）读取数据，禁止新增对 `data.ts` 模块级单例的直接导入读取。
 - **停帧降频链路**：[main.ts](../src/main.ts) `frame()` 必须保留 `try/catch/finally` 续订 rAF；静置复用或 `webglcontextlost` 期间由 `scene.isSettled`（依赖 `renderState.isDirty`）将轮询降至 `≤ 15 fps`。
 
 ### 自动化测试与部署隐式契约（高发踩坑点）
 - **`check-rearrange.mjs` 实例属性契约**：该脚本通过劫持 `ArchiveScene.prototype.getStats` 获取实例，调用 `update()` / `setMotion()` / `finishRearrange()`，并直接读写 `rearrange`（含 `.elapsed`）、`rearrangeRelease`（含 `.prevField`）、`drawnCells`、`instances`、`cardPhotoSrc`、`cardPhotos`、`cardStatsOverrides`、`motion`、`clock`，重命名或挪走前必须同步适配该脚本。
+- **`check-detail-cover.mjs` 实例属性契约**：该脚本同样劫持 `ArchiveScene.prototype.getStats` 取实例，只读 `detailPulloutLayout.openSourceRect`、`detailCoverGroup`、`detailCoverDissolveProgress.value`、`camera`、`renderer`、`clock`（并调用 `update()`），并断言 `rhine.stats().coverDissolve` 的 `{ state, visibility }` 开合、双向中途反接与减少动态效果瞬态落定；重命名这些成员前必须同步适配该脚本。
 - **浏览器脚本端口隔离**（见 [run-tests.mjs](../scripts/run-tests.mjs)）：
   - `check-startup-motion.mjs`、`check-touch-layout.mjs`、`check-detail-hover.mjs` 默认指向 **Vite preview 服务（`127.0.0.1:5190`）**；
   - `check-detail-cover.mjs`、`check-rearrange.mjs` 通过源码模块探测真实实例，必须指向 **Vite dev 服务（`127.0.0.1:5191`）**；
@@ -152,7 +154,7 @@
 | 卡面覆盖 | `rhine.setCardPhoto(src \| null, index?)`、`rhine.setCardStats(stats \| null, index?)` | `src` 经 `sanitizeCoverUrl` 白名单校验，同步更新右上角封面预览 |
 | 动态数据 | `rhine.setData(payload)`、`rhine.loadData(url, options?)`、`rhine.updateRecord(idOrIndex, patch)`、`rhine.setCoverResolver(fn \| null)`、`rhine.getData()` | 变更后向 `window` 派发 `rhine:data-change` |
 | 模型票数与排序 | `rhine.setModelVotes(list \| null)`、`rhine.getModelVotes()`、`rhine.setModelVotesOpen(open)`、`rhine.sortByModel(idOrName \| null)` | 榜单变更派发 `rhine:model-votes-change`；`sortByModel` 触发 `kind: "reorder"` 并派发 `rhine:data-change` |
-| 运行诊断 | `rhine.stats()` | 返回 `fps`、`mode`、`ready`、`startup`、`contextLost`、`drawCalls`、`renderedFrames`、`reusedFrames`、`detailCardOpen`、`detailHover`、`stickerCenter`、`rearrange`、`motion`、`selected`、`modelVotes` 等 |
+| 运行诊断 | `rhine.stats()` | 返回 `fps`、`mode`、`ready`、`startup`、`contextLost`、`drawCalls`、`renderedFrames`、`reusedFrames`、`detailCardOpen`、`detailDrawer`、`detailHover`、`detailToggle`、`coverDissolve`、`stickerCenter`、`rearrange`、`motion`、`selected`、`modelVotes` 等 |
 
 ---
 

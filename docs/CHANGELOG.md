@@ -4,6 +4,14 @@
 
 ---
 
+## 2026-12-01
+
+- **同区原地相纸详情取代右侧抽出卡（`59c1d89`）**：桌面与横屏展开详情不再从档案盒右侧抽出独立详情卡，镜头也不再侧移重构图。暖棉纸正文与相纸照片共用同一张 3D 模切纸卡 `DetailCoverSticker`，仅内框以 `28×16` 8 层对角微粒光雾蚀刻原地融换（离场 `820 ms` / 回场 `720 ms`，中途反向沿用当前进度），外框白边、哑光纸背与接触投影全程原位不动；[scene-detail-camera.ts](../src/scene-detail-camera.ts) 的 `solveFixedDetailCameraPose()` 去除 `drawer` 侧移分支（`drawer` 仅保留给竖屏阅读层的 `frameCenterY` / `frameHeight` 抬升）；`rhine.stats()` 新增 `coverDissolve` 运行态。新增 [check-detail-cover.mjs](../scripts/check-detail-cover.mjs)，校验 3D 相纸命中、开合双向中途反接与减少动态效果瞬态落定，浏览器脚本增至 6 项并接入 `test:browser`。
+
+- **展示封面改为平面 3D 模切哑光相纸（`017ba54`）**：中部展示图从贴玻璃的平面画布升级为独立 3D 模切纸片（`4.50 × 2.38`、`1952 × 1032` 高清画布 / 总览 `0.5×` LRU），具备 `COVER_PAD = 18` 暖象牙白模切边、`19 px` 外缘圆角、`8 px` 内框、纸齿肌理与清漆反光、独立纸背与四周接触投影（不使用 `polygonOffset`）；受光耦合卡槽底部光条与抬起透明度，总览快速切档与模型重排清面阶段防串图隐藏；统计数据改印于内框安全边距内并支持详情态悬停下划线。
+
+- **Agent 交接手册扩展（`6fe7665`）**：[HANDOFF.md](HANDOFF.md) 补齐 60 秒自举路径、文档单一真相源路由、运行时架构图、任务→源码→验证脚本路由表、不可破坏不变量与避坑清单、`window.rhine` 接口速查与验证命令矩阵，并由根 [AGENTS.md](../AGENTS.md) 交叉引用。
+
 ## 2026-11-30
 
 - **架构收口、PWA/Cloudflare 缓存分层与文档归属定案（I2/I3，基于 `6031517`）**：落实 [AUDIT.md](AUDIT.md) 剩余高优结构债——

@@ -127,7 +127,7 @@
 }
 
 /* Landscape touch places dock and detail-back bottom-left, clear of top-left
-   model votes and right-side 3D pullout card. */
+   model votes and the detail cover card. */
 #stage[data-touch="true"][data-orientation="landscape"] > .mobile-dock,
 #stage[data-touch="true"][data-orientation="landscape"] > .mobile-detail-back {
   left: var(--edge);

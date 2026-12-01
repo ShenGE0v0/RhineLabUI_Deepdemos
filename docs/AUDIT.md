@@ -4,6 +4,8 @@
 
 本文记录六领域总体审计结论、已完成的技术栈债整改与剩余低优先级项。所有整改均遵循 [开发规范与交付流程](AGENTS.md) 五步流程。
 
+> `1621c4c` 之后的 `017ba54`（平面模切相纸封面）与 `59c1d89`（同区原地相纸详情）属功能提交，未纳入本轮审计覆盖范围；对应设计口径见 [DESIGN.md](DESIGN.md) §0/§6。
+
 ---
 
 ## 0. 2026-11-30 总体整改进展（累计覆盖 `b1b7dc0` → `6031517` → 本轮）
@@ -15,7 +17,7 @@
 | P0-3 测试入口收口 | **已修复（`6031517`+本轮）** | 新增 [run-tests.mjs](../scripts/run-tests.mjs)、[check-url.mjs](../scripts/check-url.mjs) 与 [check-store.mjs](../scripts/check-store.mjs)，在 [package.json](../package.json) 接入 `test:unit`（19 项纯 Node 检查）、`test:data`（5 项）与 `test:browser`（ESM 探测 Playwright，按预览服/开发服隔离路由，[check-pwa.mjs](../scripts/check-pwa.mjs) 改空闲端口）。 |
 | P1-1 静置 7.5 s 后帧率反弹 | **已修复（`6031517`）** | [render-state.ts](../src/render-state.ts) 暴露 `isDirty`，[scene.ts](../src/scene.ts) 暴露 `isSettled`（`contextLost || (consecutiveReusedFrames >= 2 && !renderState.isDirty)`），[main.ts](../src/main.ts) `frameInterval()` 在 `isIdle || isSettled` 时均降频至 `≤15 fps`。 |
 | P1-2 重排 swap 帧缓存推迟 | **已修复（本轮）** | [scene.ts](../src/scene.ts) 将模型重排 `swap` 拆为三帧阶段（`swapStage 1 → 2 → 3`）：交换首帧只切状态与应用元数据覆盖，次帧释放旧缓存纹理，第三帧重绘并绑定 `1024×743` 卡面与贴纸，`finishRearrange()` 兜底中断一致性。 |
-| P1-3 `scene.ts` 模块拆分 | **大幅收敛（本轮）** | 从基线 7,929 行（`HEAD 6031517`）拆出 8 个零循环依赖领域模块（[scene-fields.ts](../src/scene-fields.ts)、[scene-underlight-shaders.ts](../src/scene-underlight-shaders.ts)、[scene-detail-meshes.ts](../src/scene-detail-meshes.ts)、[scene-detail-camera.ts](../src/scene-detail-camera.ts)、[scene-card-painting.ts](../src/scene-card-painting.ts)、[scene-materials.ts](../src/scene-materials.ts)、[scene-pointer.ts](../src/scene-pointer.ts)、[scene-render.ts](../src/scene-render.ts)），主文件缩减至 5,655 行（约 29%）并保留全部 `check-rearrange.mjs` 实例契约；若需进一步把 `update()` 拆至 `≤2,000` 行可作为后续单独 PR。 |
+| P1-3 `scene.ts` 模块拆分 | **大幅收敛（本轮）** | 从基线 7,929 行（`HEAD 6031517`）拆出 8 个零循环依赖领域模块（[scene-fields.ts](../src/scene-fields.ts)、[scene-underlight-shaders.ts](../src/scene-underlight-shaders.ts)、[scene-detail-meshes.ts](../src/scene-detail-meshes.ts)、[scene-detail-camera.ts](../src/scene-detail-camera.ts)、[scene-card-painting.ts](../src/scene-card-painting.ts)、[scene-materials.ts](../src/scene-materials.ts)、[scene-pointer.ts](../src/scene-pointer.ts)、[scene-render.ts](../src/scene-render.ts)），主文件缩减至 5,655 行（约 29%；`59c1d89` 后随相纸详情交互增至约 6,080 行）并保留全部 `check-rearrange.mjs` 实例契约；若需进一步把 `update()` 拆至 `≤2,000` 行可作为后续单独 PR。 |
 | P1-4 `data.ts` 工厂与场景注入 | **已修复（本轮）** | [data.ts](../src/data.ts) 新增 `createArchiveStore()` 工厂与 `ArchiveDataSource` 只读接口（默认导出委托至 `defaultArchiveStore` 保持兼容）；[archive-loop.ts](../src/archive-loop.ts) 与 `ArchiveScene` 全面改为注入 `ArchiveDataSource` 读取；新增 [check-store.mjs](../scripts/check-store.mjs) 隔离单测。 |
 | P1-5 URL/协议白名单收敛 | **已修复（`6031517`）** | 新建 [url.ts](../src/url.ts) 收敛全仓 URL/协议白名单并修复 `scene.ts` 放行任意 `data:` 与非法 URL 误增 `cardPhotoSeq` 缺口，附 [check-url.mjs](../scripts/check-url.mjs) 单测。 |
 | P1-6 票数面板收拢焦点 | **已修复（`b1b7dc0`）** | [model-votes-panel.ts](../src/model-votes-panel.ts) 收拢统一回焦面板栏 `bar`，不可聚焦时退回场景。 |

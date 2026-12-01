@@ -17,7 +17,7 @@
 | `en` | 是 | 生成模型名（显示于卡面左上第二行，并用于匹配 `public/assets/model-providers/` 厂商图标） |
 | `department` | 是 | 来源／平台标注（如 `DSH`、`未标注`） |
 | `category` | 是 | 所属分类（须与 `categories` 中的五个名称之一完全一致） |
-| `date` | 是 | 收录／刻录日期（推荐 `YYYY-MM-DD` 格式，显示在 3D 抽出详情卡元数据行、`#detail-access-meta`、`#mobile-sheet-meta` 及 TXT 导出中） |
+| `date` | 是 | 收录／刻录日期（推荐 `YYYY-MM-DD` 格式，显示在 3D 相纸详情元数据行、`#detail-access-meta`、`#mobile-sheet-meta` 及 TXT 导出中） |
 | `lead` | 是 | 原作作者名 |
 | `clearance` | 是 | 作品类型（如 `WEB`） |
 | `abstract` | 是 | 作品简介 |
