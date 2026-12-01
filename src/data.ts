@@ -141,11 +141,7 @@ const DEFAULT_FINDING = "外部数据输入记录";
 const defaultDataset: ArchiveDatasetInput = {
   columns: [...content.columns],
   categories: [...content.categories],
-  records: content.records.map((record) => ({
-    ...record,
-    findings: [...record.findings],
-    stats: record.stats ? { ...record.stats } : undefined,
-  })),
+  records: content.records as ArchiveRecordInput[],
 };
 
 function cleanText(value: unknown, fallback = ""): string {
@@ -664,7 +660,28 @@ export function createArchiveStore(
     ];
   }
 
-  setArchiveDataset(initialDataset);
+  const isEmptyDataset =
+    initialDataset != null &&
+    typeof initialDataset === "object" &&
+    !Array.isArray(initialDataset) &&
+    Array.isArray(initialDataset.records) &&
+    initialDataset.records.length === 0;
+  if (isEmptyDataset) {
+    if (
+      (Array.isArray(initialDataset.columns) &&
+        initialDataset.columns.length > 0) ||
+      (Array.isArray(initialDataset.categories) &&
+        initialDataset.categories.length > 0)
+    ) {
+      throw new Error("空档案数据集不能声明非空分类或列配置。");
+    }
+    if (initialDataset.coverResolver !== undefined) {
+      datasetCoverResolver = initialDataset.coverResolver;
+    }
+    rebuildIndexCaches();
+  } else {
+    setArchiveDataset(initialDataset);
+  }
   if (options.builtin) {
     bookmarkScope = "builtin";
     dataVersion = 0;
@@ -699,8 +716,7 @@ export function createArchiveStore(
   };
 }
 
-// Default store initialized synchronously with the bundled demo dataset so
-// modules and legacy checks see populated exports immediately at import time.
+// The repository ships an empty store. Data is supplied by the host at runtime.
 export const defaultArchiveStore = createArchiveStore(defaultDataset, {
   builtin: true,
 });

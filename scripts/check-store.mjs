@@ -8,6 +8,28 @@ import {
 } from "../src/data.ts";
 import { fileAtCell, selectionCell } from "../src/archive-loop.ts";
 
+test("an empty store can receive data without depending on repository records", () => {
+  const store = createArchiveStore();
+  assert.deepEqual(store.records, []);
+  assert.deepEqual(store.archiveColumns, []);
+  const reference = store.records;
+  store.setArchiveDataset([{ id: "test", title: "Synthetic injected archive" }]);
+  assert.equal(store.records, reference);
+  assert.equal(store.records[0].id, "test");
+  assert.throws(() => store.setArchiveDataset([]), /至少一条/);
+  assert.equal(store.records[0].id, "test");
+  assert.throws(
+    () =>
+      createArchiveStore({
+        categories: ["A"],
+        columns: ["A"],
+        records: [],
+      }),
+    /空档案数据集不能声明非空分类/,
+  );
+  assert.throws(() => createArchiveStore(null), /档案数据集必须是数组或对象/);
+});
+
 test("createArchiveStore creates isolated instances independent of defaultArchiveStore", () => {
   const defaultCount = defaultArchiveStore.records.length;
   const storeA = createArchiveStore([
@@ -56,6 +78,7 @@ test("createArchiveStore creates isolated instances independent of defaultArchiv
     // Module-level exports remain live references to defaultArchiveStore arrays.
     assert.equal(records, defaultArchiveStore.records);
     assert.equal(archiveColumns, defaultArchiveStore.archiveColumns);
+    defaultArchiveStore.setArchiveDataset([{ id: "test", title: "Synthetic default" }]);
     const originalTitle = records[0].title;
     defaultArchiveStore.updateArchiveRecord(0, { title: `${originalTitle} (check)` });
     assert.equal(records[0].title, `${originalTitle} (check)`);

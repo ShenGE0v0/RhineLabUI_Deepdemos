@@ -1,3 +1,4 @@
+import { installBrowserTestData } from "./archive-test-fixture.mjs";
 // Uses a disposable HTTP server to exercise real service-worker updates/failures.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -24,26 +25,30 @@ const browser=await chromium.launch({channel:'chrome',headless:true,args:['--use
 const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
 await context.addInitScript(()=>{if(!localStorage.getItem('rhine-settings'))localStorage.setItem('rhine-settings',JSON.stringify({reduced:true}))});
 const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
-const ready=()=>page.waitForFunction(()=>window.rhine?.stats().ready&&document.documentElement.dataset.offlineReady==='true'&&navigator.serviceWorker.controller&&!document.querySelector('#loading'),null,{timeout:90000});
+const ready=()=>page.waitForFunction(()=>window.rhine?.stats().ready&&!window.rhine.stats().empty&&document.documentElement.dataset.offlineReady==='true'&&navigator.serviceWorker.controller&&!document.querySelector('#loading'),null,{timeout:90000});
 const report={version:metadata.version,bytes:metadata.bytes,files:metadata.files.length,checks:[],errors};
 try{
+ await installBrowserTestData(page);
  await page.goto(`http://127.0.0.1:${port}/?scene=archive`);await ready();
  const manifest=await page.evaluate(async()=>await(await fetch(document.querySelector('link[rel="manifest"]').href)).json());
  assert.equal(manifest.display,'standalone');assert.equal(manifest.scope,'./');assert.equal(manifest.icons.length,3);
  assert.equal(manifest.short_name, 'DeepDemos');
  await page.evaluate(async()=>{await caches.open('unrelated-app')});
  report.checks.push('manifest, installation, atomic full-resource cache');
+ assert.equal(await page.evaluate(async () => (await fetch('/archives/DEEPDEMOS-X-001.txt')).status), 404, 'No business TXT in production');
  await context.setOffline(true);await page.reload();await ready();
  await page.locator('#three-scene').press('Enter');
  await page.waitForFunction(()=>document.querySelector('#stage').dataset.mode==='detail' && window.rhine.stats().extraction>3.9);
  const exported = await page.evaluate(async () => {
-   const response = await fetch('/archives/DEEPDEMOS-X-001.txt');
-   return { ok: response.ok, text: await response.text() };
+   try {
+     const response = await fetch('/archives/DEEPDEMOS-X-001.txt');
+     return { ok: response.ok };
+   } catch { return { ok: false }; }
  });
- assert.ok(exported.ok && exported.text.includes('FILE X-001'));
+ assert.equal(exported.ok, false, 'Production must not ship business TXT archives');
  assert.ok(await page.evaluate(async () => (await fetch('/assets/model-providers/anthropic.svg')).ok));
  await mkdir('.tools/responsive',{recursive:true});await page.screenshot({path:testScreenshotPath('responsive','pwa-offline.png')});
- report.checks.push('offline reload, 3D card expansion, TXT and provider SVG');
+ report.checks.push('offline reload, 3D card expansion, no business TXT and provider SVG');
  await page.evaluate(()=>{const key='rhine-settings';const current=JSON.parse(localStorage.getItem(key)??'{}');localStorage.setItem(key,JSON.stringify({...current,quality:false}))});
  await context.setOffline(false);revision=2;
  await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update()});

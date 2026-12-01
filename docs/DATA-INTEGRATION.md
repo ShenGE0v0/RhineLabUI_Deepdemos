@@ -1,13 +1,13 @@
 # 外部数据接入指南
 
-当前仓库内 [content/archives.json](../content/archives.json) 与 [public/assets/covers/](../public/assets/covers/) 仅作为内置默认演示数据。应用已在 [data.ts](../src/data.ts)、[data-source.ts](../src/data-source.ts)、[scene.ts](../src/scene.ts) 与 [main.ts](../src/main.ts) 预埋完整动态数据输入接口，支持任意列数（`>= 1`）与每列任意条数（`>= 1`），无需再固定为 `5 × 8`。
+仓库默认是无数据版本，`content/archives.json` 为空结构，不包含作品封面、TXT 或默认模型榜单。空页面保留数据接入接口，取得非空数据后才加载三维应用；本机测试资料仅由开发服从 Git 忽略目录提供。
 
 ---
 
 ## 1. 四种数据输入方式
 
 ### 方式一：页面启动前全局预注入（`window.__DEEPDEMOS_DATA__`）
-在主脚本加载前挂载全局变量（亦兼容别名 `window.__RHINE_DATA__`）。支持数组、数据集对象、`Promise`、无参工厂函数或 `{ load(signal?) }` 适配器。启动最多等待 5 秒，超时或失败时使用内置演示数据。适配器可使用传入的 `AbortSignal` 取消工作。
+在主脚本加载前挂载全局变量（亦兼容别名 `window.__RHINE_DATA__`）。支持数组、数据集对象、`Promise`、无参工厂函数或 `{ load(signal?) }` 适配器。启动最多等待 5 秒，超时或失败时显示空状态。适配器可使用传入的 `AbortSignal` 取消工作。
 
 ```html
 <script>
@@ -29,7 +29,7 @@
 ```
 
 ### 方式二：URL 参数启动拉取（`?data=<json-url>`）
-访问 `/?data=/api/demos.json` 可在启动时加载 JSON。支持同源相对路径或启用 CORS 的 HTTP(S) 接口，等待上限也是 5 秒。PWA 预缓存核心程序、内置档案与三维模型（封面与字体分片按需缓存），离线重开时如果无法取得外部数据，页面会载入内置演示档案。
+访问 `/?data=/api/demos.json` 可在启动时加载 JSON。支持同源相对路径或启用 CORS 的 HTTP(S) 接口，等待上限也是 5 秒。PWA 预缓存核心程序与三维模型（字体分片按需缓存，不保存业务资料），离线重开时如果无法取得外部数据，页面会载入空状态。
 
 ### 方式三：运行时控制台／宿主 JS 接口（`window.rhine`）
 应用就绪后，可通过 `window.rhine` 动态替换全量数据、拉取远端接口、增量刷新单条记录或配置封面地址改写器：
@@ -100,11 +100,11 @@ await window.rhine.loadData("/api/works", {
 
 ## 3. 左上角模型票数面板接口（`modelVotes`）
 
-左上角 `#model-votes-panel` 在内置数据阶段预填代表性演示榜单，支持通过以下接口随时替换为真实业务数据（最多展示前 6 项）：
+左上角 `#model-votes-panel` 默认没有榜单数据，支持通过以下接口随时替换为真实业务数据（最多展示前 6 项）：
 
 - **启动预注入**：支持独立的 `window.__DEEPDEMOS_MODEL_VOTES__`（别名 `window.__RHINE_MODEL_VOTES__`，支持数组、`{ items: [...] }`、`Promise`、工厂函数或 `{ load(signal?) }` 适配器），也可在 `window.__DEEPDEMOS_DATA__.modelVotes` / `rhine.setData({ records, modelVotes })` / `rhine.loadData(...)` 中一并传入。
 - **运行时接口**：
-  - `rhine.setModelVotes(listOrNull)`：传入 `ModelVoteInput[]` 或 `{ items: ModelVoteInput[] }` 实时更新榜单；传 `null` 恢复内置演示榜单。
+  - `rhine.setModelVotes(listOrNull)`：传入 `ModelVoteInput[]` 或 `{ items: ModelVoteInput[] }` 实时更新榜单；传 `null` 清空榜单。
   - `rhine.getModelVotes()`：获取当前规范化榜单只读副本。
   - `rhine.setModelVotesOpen(open)`：手动展开（`true`）或折叠（`false`）面板。
   - `rhine.sortByModel(idOrNameOrNull)`：按指定模型 `id` 或名称将三维阵列重排为该模型作品优先（同点击榜单行效果），再次传入同 ID 或传 `null` 恢复默认排序。
@@ -132,7 +132,7 @@ await window.rhine.loadData("/api/works", {
 | --- | --- |
 | `?scene=archive` | 跳过启动门控直接进入总览阵列（调试与回归脚本使用）。 |
 | `?scene=detail` | 跳过启动门控直接进入当前档案的 3D 详情态（跳过总览预热）。 |
-| `?data=<json-url>` | 启动时从同源相对路径或支持 CORS 的 `http(s):` 地址拉取数据集（上限 5 秒，失败或超时回退内置 40 份演示数据）。 |
+| `?data=<json-url>` | 启动时从同源相对路径或支持 CORS 的 `http(s):` 地址拉取数据集（上限 5 秒，失败或超时回退空状态）。 |
 | `?source=pwa` | `manifest.webmanifest` 主屏幕启动入口标记（由 PWA 清单携带，不影响路由逻辑）。 |
 
 ### 模型重排与数据集替换行为
@@ -143,3 +143,7 @@ await window.rhine.loadData("/api/works", {
 ### 独立 Store 工厂（模块化接入）
 
 `src/data.ts` 现提供 `createArchiveStore(initialDataset?)` 工厂与 `ArchiveDataSource` 只读接口；`ArchiveScene` 构造器第 5 参数支持直接注入自定义 `ArchiveDataSource`（缺省使用 `defaultArchiveStore`），用于隔离单测或多实例渲染场景。
+
+空页面上的 `rhine.setData` / `rhine.loadData` 可用 `await` 等待应用模块交接，再通过 `rhine.stats().ready` 观察三维场景就绪。运行期仍不接受空数组替换已有场景。
+
+空入口的模块交接失败时会显示 RECONNECT；后续接入须整页重新连接，失败态不继续请求或写入。

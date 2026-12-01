@@ -76,62 +76,7 @@ const PROVIDER_LABELS: Record<ModelProvider, string> = {
   apple: "Apple",
 };
 
-export const DEFAULT_MODEL_VOTES: readonly ModelVoteInput[] = [
-  {
-    id: "ds-fv-0831",
-    name: "DS-FV-0831",
-    provider: "deepseek",
-    providerLabel: "DeepSeek",
-    works: 9,
-    score: 4.82,
-    votes: 63,
-  },
-  {
-    id: "claude-sonnet-5.5",
-    name: "CLAUDE-SONNET-5.5",
-    provider: "anthropic",
-    providerLabel: "Anthropic",
-    works: 2,
-    score: 4.74,
-    votes: 11,
-  },
-  {
-    id: "gpt-6.2-astra",
-    name: "GPT 6.2 ASTRA",
-    provider: "openai",
-    providerLabel: "OpenAI",
-    works: 7,
-    score: 4.73,
-    votes: 21,
-  },
-  {
-    id: "qwen3.8-max",
-    name: "QWEN3.8-MAX",
-    provider: "alibaba",
-    providerLabel: "Qwen",
-    works: 1,
-    score: 4.73,
-    votes: 18,
-  },
-  {
-    id: "grok-4",
-    name: "GROK-4",
-    provider: "xai",
-    providerLabel: "xAI",
-    works: 3,
-    score: 4.66,
-    votes: 26,
-  },
-  {
-    id: "glm-5.4",
-    name: "GLM 5.4",
-    provider: "zhipu",
-    providerLabel: "Zhipu",
-    works: 4,
-    score: 4.65,
-    votes: 5,
-  },
-];
+export const DEFAULT_MODEL_VOTES: readonly ModelVoteInput[] = [];
 
 function cleanText(value: unknown): string {
   return typeof value === "string"
@@ -253,9 +198,6 @@ export function normalizeModelVotes(input: ModelVotePayload): ModelVoteEntry[] {
     });
   }
 
-  if (normalized.length === 0) {
-    throw new Error("模型票数列表不能为空。");
-  }
 
   return normalized;
 }

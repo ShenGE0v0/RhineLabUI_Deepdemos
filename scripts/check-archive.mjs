@@ -1,3 +1,4 @@
+import { archiveTestFixture } from "./archive-test-fixture.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import * as THREE from "three";
@@ -8,6 +9,7 @@ import {
   columnFiles,
   fileLocation,
   fileAtSlot,
+  setArchiveDataset,
 } from "../src/data.ts";
 import {
   columnStrength,
@@ -25,6 +27,7 @@ globalThis.createImageBitmap = async () => ({
   close() {},
 });
 
+setArchiveDataset(archiveTestFixture());
 assert.equal(records.length, 40);
 const slots = new Set();
 for (let lane = 0; lane < archiveColumns.length; lane++) {

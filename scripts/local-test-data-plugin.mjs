@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
 const local = new URL("../.local-test-data/deepdemos/", import.meta.url);
@@ -17,6 +17,28 @@ export function localTestDataPlugin() {
       build = config.command === "build";
     },
     buildStart() {
+      if (build) {
+        const contentFile = new URL(
+          "../content/archives.json",
+          import.meta.url,
+        );
+        if (existsSync(contentFile)) {
+          const content = JSON.parse(readFileSync(contentFile, "utf8"));
+          if (
+            content.records?.length ||
+            content.columns?.length ||
+            content.categories?.length
+          )
+            throw new Error("Repository content must be empty.");
+        }
+        for (const dir of ["../public/archives/", "../public/assets/covers/"]) {
+          const target = new URL(dir, import.meta.url);
+          if (existsSync(target) && readdirSync(target).length)
+            throw new Error(
+              "Business archive files must stay in .local-test-data/.",
+            );
+        }
+      }
       if (
         build &&
         existsSync(new URL("../public/data/deepdemos.json", import.meta.url))
@@ -30,7 +52,10 @@ export function localTestDataPlugin() {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const path = new URL(req.url || "/", "http://localhost").pathname;
-        const file = routes.get(path);
+        const cover = /^\/assets\/covers\/(X-\d{3}\.(webp|svg))$/.exec(path);
+        const file =
+          routes.get(path) ||
+          (cover ? new URL(`covers/${cover[1]}`, local) : undefined);
         if (!file) return next();
         if (req.method !== "GET" && req.method !== "HEAD") {
           res.statusCode = 405;
@@ -38,11 +63,19 @@ export function localTestDataPlugin() {
           return;
         }
         res.setHeader("Cache-Control", "no-store");
-        res.setHeader("Content-Type", "application/json; charset=utf-8");
         try {
           const bytes = await readFile(file);
+          res.setHeader(
+            "Content-Type",
+            cover
+              ? cover[2] === "svg"
+                ? "image/svg+xml"
+                : "image/webp"
+              : "application/json; charset=utf-8",
+          );
           res.end(req.method === "HEAD" ? undefined : bytes);
         } catch (error) {
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
           res.statusCode = error.code === "ENOENT" ? 404 : 500;
           res.end(JSON.stringify({ error: "Local test data is unavailable" }));
         }

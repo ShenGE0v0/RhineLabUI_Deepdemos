@@ -12,12 +12,7 @@ import {
 test("normalizes default model votes and preserves representative fields", () => {
   const entries = getModelVotes();
   assert.equal(entries.length, DEFAULT_MODEL_VOTES.length);
-  assert.equal(entries[0].name, "DS-FV-0831");
-  assert.equal(entries[0].provider, "deepseek");
-  assert.equal(entries[0].providerLabel, "DeepSeek");
-  assert.equal(entries[0].works, 9);
-  assert.equal(entries[0].score, 4.82);
-  assert.equal(entries[0].votes, 63);
+  assert.deepEqual(entries, []);
 });
 
 test("supports { items } wrapper, provider inference, monogram fallback, and sanitization", () => {
@@ -86,8 +81,8 @@ test("setModelVotes notifies subscribers and resets cleanly on null", () => {
   }
 });
 
-test("rejects malformed or empty payloads", () => {
-  assert.throws(() => normalizeModelVotes([]));
+test("accepts empty payloads and rejects malformed entries", () => {
+  assert.deepEqual(normalizeModelVotes([]), []);
   assert.throws(() =>
     normalizeModelVotes({ items: [{ name: "Bad", votes: -1 }] }),
   );

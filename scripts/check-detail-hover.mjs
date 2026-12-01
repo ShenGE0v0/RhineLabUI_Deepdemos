@@ -1,3 +1,4 @@
+import { browserArchiveTestFixture } from "./archive-test-fixture.mjs";
 /**
  * 详情页旋转手势结束后，悬停与光标必须自动恢复。
  *
@@ -234,6 +235,7 @@ try {
   await send("Runtime.enable");
   await send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await send("Page.bringToFront");
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__DEEPDEMOS_DATA__ = ${JSON.stringify(browserArchiveTestFixture())}` });
   await send("Page.navigate", { url });
 
   const ready = await waitFor(

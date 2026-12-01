@@ -36,7 +36,7 @@
 | 代码边界、红线、命令速查、五步交付 | [AGENTS.md](AGENTS.md) | 每次接手必读 |
 | 视觉、布光、卡匣规格与**全站动效唯一真相** | [DESIGN.md](DESIGN.md) | 修改 UI、样式、动效、3D 镜头或布光前 |
 | 外部数据接入、`?scene=`/`?data=`、`window.rhine`、`modelVotes`、`createArchiveStore()` | [DATA-INTEGRATION.md](DATA-INTEGRATION.md) | 修改数据层、外部注入、票数榜单或深链前 |
-| 内置 `archives.json` 字段格式、TXT 导出与本地测试数据隔离 | [content/README.md](../content/README.md) | 修改内置 40 份档案内容前 |
+| 内置 `archives.json` 字段格式、TXT 导出与本地测试数据隔离 | [content/README.md](../content/README.md) | 修改空数据契约或外部接入前 |
 | PWA 安装、分层缓存与更新恢复页 | [PWA.md](PWA.md) | 修改 `build-pwa.mjs`、`pwa-worker.js` 或 `update.html` 前 |
 | Cloudflare Pages 黑名单打包、缓存头与 308 兼容 | [CLOUDFLARE-DEPLOYMENT.md](CLOUDFLARE-DEPLOYMENT.md) | 修改构建产线、打包脚本或 `_headers` 前 |
 | 六领域总体审计结论、整改状态与剩余低优债 | [AUDIT.md](AUDIT.md) | 规划重构、排查技术债前 |
@@ -53,8 +53,8 @@
   index.html + src/startup.css (首屏绘制) ──▶ src/startup-shell.ts (?scene 隐藏按钮 & 故障可恢复)
                                          │ dynamic import
                                          ▼
-[应用编排层]                     src/main.ts (frame() try/catch/finally + isSettled 降频 + window.rhine)
-                                   ├── 数据层: content/archives.json ─▶ src/data.ts (createArchiveStore / ArchiveDataSource)
+[应用编排层]                     src/app-entry.ts（空态/数据门控）→ src/main.ts (frame() try/catch/finally + isSettled 降频 + window.rhine)
+                                   ├── 数据层: content/archives.json（空）─▶ src/data.ts (createArchiveStore / ArchiveDataSource)
                                    │          + src/data-source.ts (启动注入/5s 超时) + src/url.ts (URL 白名单)
                                    │          + src/model-votes-data.ts (榜单归一化)
                                    ├── 2D 无底浮层 (统一微粒蚀刻溶解):
@@ -76,8 +76,8 @@
                                               └─ render-state.ts + archive-*.ts (循环阵列/可见性/光照/拖拽物理)
 
 [构建与发布管线]
-  export-records.mjs ─▶ tsc ─▶ vite build (three vendor chunk) ─▶ build-pwa.mjs (92 核心预缓存 + 按需字体/封面)
-                                                                       └─▶ package-cloudflare.mjs (dist 全量 − 7 黑名单 + _headers/404.html = 891 文件)
+  export-records.mjs ─▶ tsc ─▶ vite build (three vendor chunk) ─▶ build-pwa.mjs (55 核心预缓存 + 按需字体分片)
+                                                                       └─▶ package-cloudflare.mjs (dist 全量 − 7 黑名单 + _headers/404.html = 814 文件)
 ```
 
 ---
@@ -88,7 +88,7 @@
 
 | 改动目标 | 主要源码文件 | 建议立即运行的校验 |
 | --- | --- | --- |
-| 冷启动首屏与加载恢复 | [index.html](../index.html)、[startup.css](../src/startup.css)、[startup-shell.ts](../src/startup-shell.ts)、[startup.ts](../src/startup.ts) | `npm run build` + `check-startup-motion.mjs`（预览服 `5190`） |
+| 冷启动首屏与加载恢复 | [index.html](../index.html)、[startup.css](../src/startup.css)、[startup-shell.ts](../src/startup-shell.ts)、[app-entry.ts](../src/app-entry.ts)、[startup.ts](../src/startup.ts) | `npm run build` + `check-startup-motion.mjs`（预览服 `5190`） |
 | 3D 总览阵列、入场与模型重排 | [scene.ts](../src/scene.ts)、[scene-fields.ts](../src/scene-fields.ts)、[archive-loop.ts](../src/archive-loop.ts)、[archive-visibility.ts](../src/archive-visibility.ts) | `npm run test:unit` + `check-rearrange.mjs`（开发服 `5191`） |
 | 卡匣材质、底槽补光与 GLSL 着色器 | [scene-materials.ts](../src/scene-materials.ts)、[scene-underlight-shaders.ts](../src/scene-underlight-shaders.ts)、[archive-slot-underlight.ts](../src/archive-slot-underlight.ts)、[archive-lighting.ts](../src/archive-lighting.ts)、[archive-overview-look.ts](../src/archive-overview-look.ts)、[archive-surfaces.ts](../src/archive-surfaces.ts) | `npx tsc --noEmit` + `check-appearance.mjs` + `check-shell.mjs` |
 | 详情镜头、3D 贴纸与原地相纸详情 | [scene-detail-camera.ts](../src/scene-detail-camera.ts)、[scene-detail-meshes.ts](../src/scene-detail-meshes.ts)、[scene-card-painting.ts](../src/scene-card-painting.ts)、[detail-card-surface.ts](../src/detail-card-surface.ts) | `npm run test:unit` + `check-detail-hover.mjs`（`5190/?scene=detail`）+ `check-detail-cover.mjs`（开发服 `5191/?scene=detail`） |
@@ -125,9 +125,9 @@
   - `check-startup-motion.mjs`、`check-touch-layout.mjs`、`check-detail-hover.mjs` 默认指向 **Vite preview 服务（`127.0.0.1:5190`）**；
   - `check-detail-cover.mjs`、`check-rearrange.mjs` 通过源码模块探测真实实例，必须指向 **Vite dev 服务（`127.0.0.1:5191`）**；
   - `check-pwa.mjs` 自动在空闲端口托管 `dist/`，无需手起服务。
-- **PWA 单缓存命名空间断言**：[check-pwa.mjs](../scripts/check-pwa.mjs) 断言 `rhine-lab:` 前缀缓存总数 `=== 1`；因此运行时按需缓存的 753 个 MiSans `.woff2` 与 40 份 `/assets/covers/*` 必须与 92 个核心预缓存文件共用同一版本化 `CACHE`，且封面字节需折叠进 `build-pwa.mjs` 的 `version` SHA-256（不计入预缓存文件数）。
+- **PWA 单缓存命名空间断言**：[check-pwa.mjs](../scripts/check-pwa.mjs) 仍断言 `rhine-lab:` 前缀缓存总数 `=== 1`；当前生产外壳为 55 项核心预缓存与 753 个按需字体分片，业务档案、TXT 和封面不进入发布目录，本地开发封面不属于生产离线资源。
 - **手机横屏票数行高度**：[check-touch-layout.mjs](../scripts/check-touch-layout.mjs) 校验 `667×375` 手机横屏下 6 行 `.model-vote-row` 不得与 `#mobile-dock` 重叠，因此常规触屏为 `44px` 命中区，手机横屏保持 `34px`。
-- **数据与产品边界**：[archives.json](../content/archives.json) 严格保持 **5 分类 × 8 份（`X-001`–`X-040`）** 不重排槽位、纯文本零 HTML/Markdown 注入（详见 [AGENTS.md](AGENTS.md)）；外部/封面/数据 URL 统一经 [url.ts](../src/url.ts) 白名单；内置 40 份演示档案缺省 `prompt`（统一显示「暂无首轮提示词」并隐藏复制按钮）；收藏界面与音频系统均已移除（仅数据层预留 `bookmarkScope`）。
+- **数据与产品边界**：仓库为空数据版本，`content/archives.json` 保持三项空数组，默认模型票数为空；作品资料、提示词、作者、榜单、TXT 与封面只能来自本地忽略目录或外部数据。`src/app-entry.ts` 在非空数据就绪后才导入 `main.ts`，空页面仍可通过 `rhine.setData/loadData` 接入。运行中的场景不接受空数组替换。详见 [数据说明](../content/README.md)。
 - **截图脚本与构建目录**：调试截图统一写入同级 `../RhineLabUI-screenshots/`；执行 `node scripts/dev-shot.mjs <url> [out.png] [js] [ms]` 时，第 4 参数传 `0` 会回落为 `9000 ms`，抓中途帧须传 `1` 并在 JS 内自行 `setTimeout`（详见 [AGENTS.md](AGENTS.md)）。`dist/` 与 `release/cloudflare/` 为构建产物，不提交入库；`CF_PAGES=1` 输出固定至 `release/cloudflare/site` 并每次先清空旧文件。
 
 ---
@@ -140,10 +140,10 @@
 
 | URL 参数 | 行为 |
 | --- | --- |
-| `/`（无参数） | 完整冷启动流程，进入按钮就绪后需点击「点击进入」或按 Enter |
+| `/`（无参数） | 完整冷启动流程：有数据时进入按钮就绪后需点击「点击进入」或按 Enter；无外部数据时停留空状态「暂无档案」 |
 | `/?scene=archive` | 跳过启动交互直达总览阵列（播放入场） |
 | `/?scene=detail` | 跳过启动交互与总览预热直达详情视图 |
-| `/?data=<json-url>` | 启动时拉取同源相对路径或允许 CORS 的 HTTP(S) JSON（上限 5 s，失败回退内置档案） |
+| `/?data=<json-url>` | 启动时拉取同源相对路径或允许 CORS 的 HTTP(S) JSON（上限 5 s，失败或未接入时显示空状态） |
 | `/?source=pwa` | PWA `manifest.webmanifest` 的 `start_url` 标识，导航由 SW 命中预缓存首页 |
 
 ### 运行时控制台接口（`window.rhine`）
@@ -163,18 +163,18 @@
 | 改动级别 | 必跑命令 | 预期基线指标 |
 | --- | --- | --- |
 | 任意 TS/JS 改动 | `npx tsc --noEmit && npm run test:unit` | `tsc` 0 错误；`test:unit` **19/19 通过** |
-| 涉及档案数据 / URL / Store / 榜单 | `npm run test:data` | **5/5 通过**（含 40 份 TXT 导出一致性） |
-| 涉及构建、PWA 或部署 | `npm run build:cloudflare`（已内含 `npm run build`）+ 连续两次 `CF_PAGES=1` 执行 `node scripts/package-cloudflare.mjs` | 离线预缓存 **92 文件 / ~3.1 MiB**（≤ 120 文件）；Cloudflare 发行包 **891 文件**（`dist` 减 7 黑名单 + `_headers`/`404.html`）；双次 `CF_PAGES=1` 无残留报错 |
+| 涉及档案数据 / URL / Store / 榜单 | `npm run test:data` | **5/5 通过**（含空内容校验、URL 白名单、Store 隔离与榜单归一化） |
+| 涉及构建、PWA 或部署 | `npm run build:cloudflare`（已内含 `npm run build`）+ 连续两次 `CF_PAGES=1` 执行 `node scripts/package-cloudflare.mjs` | 离线预缓存 **55 文件 / ~3.1 MiB**（≤ 120 文件）；Cloudflare 发行包 **814 文件**（`dist` 减 7 黑名单 + `_headers`/`404.html`）；双次 `CF_PAGES=1` 无残留报错 |
 | 涉及视觉、交互、动效或重排（需 Playwright） | 先执行 `npm run build`，再分别启动 `npm run preview -- --port 5190` 与 `npm run dev -- --port 5191`，最后运行 `npm run test:browser -- --require-browser` | 6 项浏览器脚本全过（无 Playwright 环境下本地 `npm run test:browser` 自动跳过；CI 下强制失败） |
 
 ---
 
 ## 8. 剩余待办与已知边界
 
-本地抓取测试数据仅在 Git 忽略的 `.local-test-data/deepdemos/`，标注 `local-test-only` / `doNotCommit`。开发服可自动加载四十份测试副本，浏览器标题标明「本地测试数据」；完整目录用 `?data=/__local-test-data/catalogue.json`。同步脚本不写已跟踪档案，生产构建不包含本地快照；详见 [本地测试说明](../content/README.md#deepdemos-临时测试快照)。
+本地抓取测试数据仅在 Git 忽略的 `.local-test-data/deepdemos/`，标注 `local-test-only` / `doNotCommit`。开发服可自动加载四十份测试副本，浏览器标题标明「本地测试数据」；完整目录用 `?data=/__local-test-data/catalogue.json`。同步脚本不写已跟踪档案，生产构建没有默认档案、TXT、封面或榜单；详见 [本地测试说明](../content/README.md#deepdemos-临时测试快照)。
 
 | 优先级 | 事项 | 当前状态与验收条件 |
 | --- | --- | --- |
 | P1（待实机环境） | 跨浏览器内核与无障碍实机回归 | 在安装 Playwright 的环境跑通 `npm run test:browser -- --require-browser`；在 Safari（WebKit）与 Firefox（Gecko）实测 SVG `<mask>` 微粒溶解；用 NVDA / VoiceOver 验证 `#clean-title-live` 与 `#result-count` 播报节奏。 |
-| P1（业务接入） | 正式线上数据与首轮提示词接入 | 按 [DATA-INTEGRATION.md](DATA-INTEGRATION.md) 接入线上接口或宿主预注入数据，替换内置 40 份演示快照并补齐非空 `prompt`。 |
+| P1（业务接入） | 正式线上数据与首轮提示词接入 | 按 [DATA-INTEGRATION.md](DATA-INTEGRATION.md) 接入线上接口或宿主预注入数据，在空版本上接入非空作品与可选公开 `prompt`。 |
 | P2（可选优化） | 剩余低优技术债（见 [AUDIT.md](AUDIT.md) §0 与 §6） | 可按需单列 PR：进一步拆分 `scene.ts`（将 `update()` 内波浪/弹簧/实例更新独立成模块），把主文件压至 `≤ 2,000` 行；评估 `tsconfig` 更严选项、着色器 `#include` 替换断言封装与安全/配额专项审计。 |

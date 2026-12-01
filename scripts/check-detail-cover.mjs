@@ -1,3 +1,4 @@
+import { installBrowserTestData } from "./archive-test-fixture.mjs";
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -33,6 +34,7 @@ try {
       errors.push(message.text());
     }
   });
+  await installBrowserTestData(page);
   await page.goto(url.href);
   await page.waitForFunction(
     () =>

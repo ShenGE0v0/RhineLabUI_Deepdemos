@@ -43,7 +43,7 @@
 ## 编码与验证红线
 
 ### 数据与安全
-- **档案数据约束**：[archives.json](../content/archives.json) 必须严格保持 **5 个分类、每类 8 份（`X-001`～`X-040`）** 的固定结构与编号顺序，禁止通过交换或重编号改变已有档案槽位（避免破坏阵列槽位与 TXT 下载编号映射）。所有字段按纯文本渲染，禁止 Markdown 或 HTML 注入。修改数据后必须运行 `npm run export:archives` 与 `npm run check:content`。详细字段见 [档案数据维护](../content/README.md)。
+- **无数据仓库约束**：`content/archives.json` 必须为空结构，禁止提交作品记录、提示词、作者、统计榜单、TXT 或作品封面。业务与测试资料只允许在 Git 忽略的 `.local-test-data/` 或外部接口；生产构建不得收录。本地测试可保留原槽位，但线上数据支持任意非空列与条数。修改数据接入后运行 `npm run test:data`，详见 [数据说明](../content/README.md)。
 - **防御性存储与解析**：读写 `localStorage` 必须使用项目现有的容错封装（禁止裸调 `getItem`/`setItem` 或裸 `JSON.parse` 崩溃）；存储配额超限或隐私模式写入失败时应降级为内存态并提示用户。
 - **着色器与贴图兼容**：
   - Windows Chrome ANGLE（D3D11）下，GLSL 中对变量做分数次幂 `pow(x, y)` 时必须先做 `x > 0.0001`（或 `max(x, 0.0001)`）防护，避免 NaN 黑块。
@@ -62,8 +62,8 @@
 | --- | --- |
 | 启动本地开发服务 | `npm run dev`（或指定端口 `npm run dev -- --port 5173`） |
 | TypeScript 静态类型检查 | `npx tsc --noEmit` |
-| 校验并导出 TXT 档案 | `npm run export:archives` |
-| 校验档案结构与导出一致性 | `npm run check:content` |
+| 校验无数据仓库空结构 | `npm run export:archives` |
+| 校验无数据约束、数据结构与本地测试机制 | `npm run check:content` |
 | 运行全部纯 Node 单元与逻辑检查（19 项） | `npm run test:unit` |
 | 运行数据导出与数据层全量校验 | `npm run test:data` |
 | 运行浏览器端回归套件（需 Playwright） | `npm run test:browser`（本地缺依赖时跳过；CI 或 `-- --require-browser` 下失败） |

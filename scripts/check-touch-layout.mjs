@@ -1,3 +1,4 @@
+import { installBrowserTestData } from "./archive-test-fixture.mjs";
 // Run against the web preview. PLAYWRIGHT_MODULE may point to a local installation.
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
@@ -28,6 +29,7 @@ try {
   });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  await installBrowserTestData(page);
   await page.goto(url.href);
   await page.waitForFunction(
     () => window.rhine?.stats().startup === "started" && !document.querySelector("#loading"),
@@ -176,6 +178,7 @@ try {
     serviceWorkers: "block",
   });
   animatedPage.on("pageerror", (error) => errors.push(error.message));
+  await installBrowserTestData(animatedPage);
   await animatedPage.goto(url.href);
   await animatedPage.waitForFunction(() => window.rhine?.stats().intro !== null && Boolean(window.rhine));
   await animatedPage.setViewportSize({ width: 667, height: 375 });

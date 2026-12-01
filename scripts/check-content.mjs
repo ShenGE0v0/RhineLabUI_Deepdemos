@@ -1,3 +1,4 @@
+import { archiveTestFixture } from "./archive-test-fixture.mjs";
 import assert from "node:assert/strict";
 import { readFile, stat, mkdtemp, mkdir, writeFile, copyFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,6 +18,7 @@ import {
   getArchiveBookmarkScope,
   hasStableArchiveId,
   normalizeArchiveDataset,
+  getArchiveDatasetSnapshot,
   resolveRecordPrompt,
   setArchiveDataset,
   subscribeArchiveData,
@@ -28,7 +30,8 @@ import {
   resolveBootstrapDataset,
 } from "../src/data-source.ts";
 
-const content = await loadContent();
+const repositoryContent = await loadContent();
+const content = archiveTestFixture();
 test("local test defaults defer to a later host alias and builds reject legacy public snapshots", async () => {
   const temporary = await mkdtemp(join(tmpdir(), "rhine-local-data-check-"));
   try {
@@ -42,12 +45,61 @@ test("local test defaults defer to a later host alias and builds reject legacy p
     plugin.configResolved({ command: "build" });
     assert.equal(plugin.transformIndexHtml(), undefined);
     plugin.buildStart();
+
+    await mkdir(join(temporary, "content"), { recursive: true });
+    await writeFile(join(temporary, "content/archives.json"), JSON.stringify({ categories: [], columns: [], records: [{ id: "1" }] }));
+    assert.throws(() => plugin.buildStart(), /Repository content must be empty/);
+    await writeFile(join(temporary, "content/archives.json"), JSON.stringify({ categories: [], columns: [], records: [] }));
+
+    await mkdir(join(temporary, "public/archives"), { recursive: true });
+    await writeFile(join(temporary, "public/archives/DEEPDEMOS-X-001.txt"), "forbidden");
+    assert.throws(() => plugin.buildStart(), /Business archive files/);
+    await rm(join(temporary, "public/archives/DEEPDEMOS-X-001.txt"));
+
+    await mkdir(join(temporary, "public/assets/covers"), { recursive: true });
+    await writeFile(join(temporary, "public/assets/covers/X-001.webp"), "forbidden");
+    assert.throws(() => plugin.buildStart(), /Business archive files/);
+    await rm(join(temporary, "public/assets/covers/X-001.webp"));
+
     await mkdir(join(temporary, "public/data"), { recursive: true });
     await writeFile(join(temporary, "public/data/deepdemos.json"), "{}");
     assert.throws(() => plugin.buildStart(), /Local test data must stay/);
     plugin.configResolved({ command: "serve", isPreview: true });
     assert.equal(plugin.transformIndexHtml(), undefined);
     plugin.configResolved({ command: "serve", isPreview: false });
+
+    let middleware;
+    plugin.configureServer({
+      middlewares: {
+        use(fn) {
+          middleware = fn;
+        },
+      },
+    });
+    await mkdir(join(temporary, ".local-test-data/deepdemos/covers"), { recursive: true });
+    await writeFile(join(temporary, ".local-test-data/deepdemos/covers/X-001.webp"), Buffer.from("webp-bytes"));
+    const invokeMiddleware = async (url) => {
+      const headers = new Map();
+      let ended = false;
+      let body;
+      const res = {
+        statusCode: 200,
+        setHeader(k, v) { headers.set(k.toLowerCase(), v); },
+        end(chunk) { ended = true; body = chunk; },
+      };
+      let nextCalled = false;
+      await middleware({ url, method: "GET" }, res, () => { nextCalled = true; });
+      return { statusCode: res.statusCode, headers, ended, body, nextCalled };
+    };
+    const hitCover = await invokeMiddleware("/assets/covers/X-001.webp");
+    assert.equal(hitCover.statusCode, 200);
+    assert.equal(hitCover.headers.get("content-type"), "image/webp");
+    assert.equal(Buffer.from(hitCover.body).toString(), "webp-bytes");
+    const missCover = await invokeMiddleware("/assets/covers/X-999.webp");
+    assert.equal(missCover.statusCode, 404);
+    assert.equal(missCover.headers.get("content-type"), "application/json; charset=utf-8");
+    assert.equal(JSON.parse(missCover.body).error, "Local test data is unavailable");
+
     const script = plugin.transformIndexHtml()[0].children;
     const events = [];
     const window = {};
@@ -105,34 +157,17 @@ test("detail prompts use only the original text supplied by the dataset", () => 
   assert.deepEqual(records.map(resolveRecordPrompt), ["", "first line\nsecond line", ""]);
 });
 
-test("all forty downloads match the shared content, including the UTF-8 BOM", async () => {
-  for (const record of content.records) {
-    assert.equal(
-      (
-        await readFile(
-          new URL(
-            `../public/archives/DEEPDEMOS-${record.id}.txt`,
-            import.meta.url,
-          ),
-          "utf8",
-        )
-      ),
-      archiveText(record),
-    );
-  }
-});
-
-test("all relative cover assets exist under public/", async () => {
-  for (const record of content.records) {
-    const path = localCoverPath(record.cover);
-    if (!path) continue;
-    assert.ok((await stat(new URL(`../public/${path}`, import.meta.url))).isFile(), path);
+test("repository content and public directories contain no archive payloads", async () => {
+  assert.deepEqual(repositoryContent, {categories: [], columns: [], records: []});
+  for (const dir of ["../public/archives/", "../public/assets/covers/"]) {
+    try { assert.equal((await (await import("node:fs/promises")).readdir(new URL(dir, import.meta.url))).length, 0); }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
   }
 });
 
 test("external bookmark scopes require stable, unique record IDs", () => {
   assert.equal(getArchiveBookmarkScope(), "builtin");
-  assert.ok(hasStableArchiveId("X-001"));
+  assert.equal(getArchiveDatasetSnapshot().records.length, 0);
   const external = setArchiveDataset({
     bookmarkScope: "example",
     records: [
@@ -244,35 +279,11 @@ const invalidCases = [
     /重复编号/,
   ],
   [
-    "reordered ID",
-    (c) => {
-      [c.records[0], c.records[1]] = [c.records[1], c.records[0]];
-    },
-    /X-001/,
-  ],
-  [
     "unknown category",
     (c) => {
       c.records[0].category = "未知";
     },
     /未知分类/,
-  ],
-  [
-    "unbalanced columns",
-    (c) => {
-      // 不能假设 records[0] 不在第一列：内容按列顺序排列时它就是第一列。
-      // 找一条不在第一列的记录挪过去，制造每列八份的失衡。
-      const target = c.records.find((r) => r.category !== c.columns[0]);
-      target.category = c.columns[0];
-    },
-    /八份档案/,
-  ],
-  [
-    "missing record",
-    (c) => {
-      c.records.pop();
-    },
-    /四十份档案/,
   ],
   [
     "null record",
@@ -349,7 +360,7 @@ const invalidCases = [
     (c) => {
       c.columns[0] = "其他";
     },
-    /相同的五个分类/,
+    /相同的分类/,
   ],
 ];
 for (const [name, mutate, error] of invalidCases) {
@@ -359,6 +370,34 @@ for (const [name, mutate, error] of invalidCases) {
     assert.throws(() => validateContent(invalid), error);
   });
 }
+test("accepts empty content and arbitrary column counts, while rejecting invalid empty-data categories", () => {
+  const empty = { categories: [], columns: [], records: [] };
+  assert.deepEqual(validateContent(empty), empty);
+  assert.throws(
+    () => validateContent({ categories: ["A"], columns: ["A"], records: [] }),
+    /空数据不得声明分类/,
+  );
+  assert.throws(
+    () =>
+      validateContent({
+        categories: ["全部作品"],
+        columns: ["全部作品"],
+        records: [{ ...content.records[0], category: "全部作品" }],
+      }),
+    /全部作品/,
+  );
+  const twoColumns = {
+    categories: ["甲", "乙"],
+    columns: ["乙", "甲"],
+    records: [
+      { ...content.records[0], id: "A-1", category: "甲" },
+      { ...content.records[1], id: "A-2", category: "甲" },
+      { ...content.records[2], id: "B-1", category: "乙" },
+    ],
+  };
+  assert.equal(validateContent(twoColumns), twoColumns);
+});
+
 test("accepts independent filter and column order", () => {
   const edited = structuredClone(content);
   edited.categories.reverse();

@@ -1,3 +1,4 @@
+import { installBrowserTestData } from "./archive-test-fixture.mjs";
 // Run against the web preview. Set PLAYWRIGHT_MODULE to a local test installation if needed.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -24,6 +25,7 @@ try {
     try {
       const page = await context.newPage();
       await page.route(url => failedScript.test(url.pathname), route => route.abort());
+      await installBrowserTestData(page);
       await page.goto(process.env.REVIEW_URL || 'http://127.0.0.1:5190/');
       const reconnect = page.locator(`${buttonSelector}:enabled`);
       await reconnect.waitFor();
@@ -97,6 +99,7 @@ try {
         });
       }
       try {
+        await installBrowserTestData(page);
         await page.goto(process.env.REVIEW_URL || 'http://127.0.0.1:5190/', { waitUntil: 'commit' });
         if (releaseScripts) {
           await page.locator('#loading .loading-wordmark').waitFor({ timeout: 5000 });

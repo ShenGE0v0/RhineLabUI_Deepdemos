@@ -1,5 +1,10 @@
+import { archiveTestFixture } from "./archive-test-fixture.mjs";
 import assert from "node:assert/strict";
-import { columnFiles, fileLocation, setArchiveDataset } from "../src/data.ts";
+import {
+  columnFiles,
+  fileLocation,
+  setArchiveDataset,
+} from "../src/data.ts";
 import {
   fileAtCell,
   selectionCell,
@@ -11,6 +16,7 @@ import {
   wrap,
 } from "../src/archive-loop.ts";
 
+setArchiveDataset(archiveTestFixture());
 // The same eight files and five column categories recur on both sides of zero.
 for (let lane = -23; lane <= 23; lane++) {
   const files = columnFiles(wrap(lane, 5));

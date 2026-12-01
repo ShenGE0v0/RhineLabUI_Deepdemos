@@ -9,7 +9,7 @@ import "./style.css";
 import "./responsive.css";
 import { viewportLayout } from "./viewport-layout";
 import { assetUrl } from "./asset-url";
-import { initPwa } from "./pwa";
+import { initPwa, syncPwaNotice } from "./pwa";
 import { ArchiveScene } from "./scene";
 import { MistDissolveSurface, MistModalTransition } from "./mist-dissolve-surface";
 import {
@@ -1577,6 +1577,7 @@ function syncArchiveData(event: ArchiveDataChangeEvent) {
 }
 
 function applyDatasetPayload(payload: ArchiveDataPayload) {
+  bootstrapRequest?.abort();
   const snapshot = setArchiveDataset(payload);
   if (payload && !Array.isArray(payload) && payload.modelVotes) {
     try {
@@ -1606,10 +1607,15 @@ async function loadExternalDataset(url: string, options?: FetchAdapterOptions) {
 
 async function start() {
   try {
-    const request = new AbortController();
+    const needsBootstrap = records.length === 0;
+    const request = needsBootstrap ? new AbortController() : undefined;
     bootstrapRequest = request;
-    const bootstrapPromise = resolveBootstrapDataset(reviewParams, request.signal);
-    const bootstrapVotesPromise = resolveBootstrapModelVotes(request.signal);
+    const bootstrapPromise = request
+      ? resolveBootstrapDataset(reviewParams, request.signal)
+      : Promise.resolve(null);
+    const bootstrapVotesPromise = request
+      ? resolveBootstrapModelVotes(request.signal)
+      : Promise.resolve(null);
     scene = new ArchiveScene($("#three-scene"));
     const [, bootstrapDataset, , bootstrapModelVotes] = await Promise.all([
       scene.load(),
@@ -1623,11 +1629,11 @@ async function start() {
       bootstrapVotesPromise,
     ]);
     bootstrapRequest = undefined;
-    if (bootstrapDataset && !request.signal.aborted) {
+    if (bootstrapDataset && request && !request.signal.aborted) {
       try {
         setArchiveDataset(bootstrapDataset);
       } catch (error) {
-        console.warn("[archive] 外部启动数据集注入失败，保持内置演示数据。", error);
+        console.warn("[archive] 外部启动数据集注入失败，保持当前数据。", error);
       }
     }
     const pendingVotes =
@@ -1635,11 +1641,11 @@ async function start() {
       (bootstrapDataset && !Array.isArray(bootstrapDataset)
         ? bootstrapDataset.modelVotes
         : undefined);
-    if (pendingVotes && !request.signal.aborted) {
+    if (pendingVotes && request && !request.signal.aborted) {
       try {
         setModelVotes(pendingVotes);
       } catch (error) {
-        console.warn("[model-votes] 启动模型票数注入失败，保持内置演示数据。", error);
+        console.warn("[model-votes] 启动模型票数注入失败，保持当前榜单。", error);
       }
     }
     modelVotesPanel.preloadIcons();
@@ -1676,6 +1682,7 @@ function completeStartup() {
   syncCleanTitle(false);
   syncCleanCover(false);
   $("#stage").inert = false;
+  syncPwaNotice();
   loading.classList.add("loaded");
   loading.inert = true;
   setTimeout(() => {

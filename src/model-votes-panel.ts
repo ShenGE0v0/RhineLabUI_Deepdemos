@@ -119,6 +119,7 @@ export class ModelVotesPanel {
   private entries: ModelVoteEntry[] = [];
   private phase: ModelVotesPhase = "hidden";
   private visibleInArchive = true;
+  private activated = false;
   private activeId: string | null = null;
   private hoveredIndex = -1;
   private lastPointerX = -1;
@@ -582,17 +583,18 @@ export class ModelVotesPanel {
   }
 
   private setPhase(next: ModelVotesPhase, instantFlyers = false) {
+    if (!this.entries.length) next = "hidden";
     this.phase = next;
     this.root.dataset.phase = next;
     const isHidden = next === "hidden" || !this.visibleInArchive;
-    this.root.hidden = isHidden;
-    this.root.inert = isHidden || this.externalPaused;
-    if (isHidden) this.pointerInside = false;
     const expanded = next === "expanded";
-    if (!expanded && typeof document !== "undefined") {
+    if (isHidden) {
+      this.pointerInside = false;
+      this.releaseFocusBeforeInert();
+    } else if (!expanded && typeof document !== "undefined") {
       const activeEl = document.activeElement;
       if (activeEl instanceof HTMLElement && this.list.contains(activeEl)) {
-        if (!isHidden && !this.externalPaused) {
+        if (!this.externalPaused) {
           this.bar.focus({ preventScroll: true });
         }
         if (this.list.contains(document.activeElement)) {
@@ -600,6 +602,8 @@ export class ModelVotesPanel {
         }
       }
     }
+    this.root.hidden = isHidden;
+    this.root.inert = isHidden || this.externalPaused;
     this.bar.setAttribute("aria-expanded", String(expanded));
     this.list.setAttribute("aria-hidden", String(!expanded));
     for (const btn of this.rowButtons) {
@@ -938,6 +942,7 @@ export class ModelVotesPanel {
 
   public setEntries(next: ModelVoteEntry[]) {
     if (this.disposed) return;
+    const wasEmpty = this.entries.length === 0;
     if (this.maskActive) {
       this.stopDissolve();
       if (!this.visibleInArchive) {
@@ -1047,8 +1052,20 @@ export class ModelVotesPanel {
     this.flyers = flyers;
     this.flyerInners = flyerInners;
     this.applyActiveState();
+    if (!count) {
+      this.releaseFocusBeforeInert();
+    }
     this.list.replaceChildren(...cards);
     this.flyersLayer.replaceChildren(...flyers);
+
+    if (!count) {
+      this.clearAllTimers();
+      this.stopDissolve();
+      this.activeIndicator.snapHidden();
+      this.setPhase("hidden", true);
+    } else if (wasEmpty && this.visibleInArchive && this.activated) {
+      this.startIntro(this.shouldAnimateIndicator());
+    }
 
     if (this.phase !== "hidden" && this.visibleInArchive) {
       this.syncFlyerPositions(true);
@@ -1083,7 +1100,9 @@ export class ModelVotesPanel {
   }
 
   public startIntro(animated: boolean) {
-    if (this.disposed || !this.visibleInArchive) return;
+    if (this.disposed) return;
+    this.activated = true;
+    if (!this.visibleInArchive || !this.entries.length) return;
     this.clearAllTimers();
     this.stopDissolve();
     this.preloadIcons();
@@ -1106,7 +1125,7 @@ export class ModelVotesPanel {
   }
 
   public interruptIntro() {
-    if (this.disposed) return;
+    if (this.disposed || !this.entries.length) return;
     if (this.phase === "hidden") {
       this.clearIntroTimers();
       this.stopDissolve();
@@ -1122,9 +1141,16 @@ export class ModelVotesPanel {
   }
 
   public setArchiveVisible(visible: boolean, animated = false) {
-    if (this.disposed || visible === this.visibleInArchive) return;
+    if (this.disposed) return;
+    this.activated = true;
+    if (visible === this.visibleInArchive) return;
     this.visibleInArchive = visible;
     this.clearAllTimers();
+    if (!this.entries.length) {
+      this.stopDissolve();
+      this.setPhase("hidden", true);
+      return;
+    }
 
     if (!visible) {
       this.pointerInside = false;
@@ -1167,7 +1193,8 @@ export class ModelVotesPanel {
   }
 
   public setOpen(open: boolean) {
-    if (this.disposed || !this.visibleInArchive) return;
+    if (this.disposed || !this.visibleInArchive || !this.entries.length) return;
+    this.activated = true;
     this.clearIntroTimers();
     this.clearHoverOpenTimer();
     if (!open && this.phase === "collapsed") return;
@@ -1222,7 +1249,7 @@ export class ModelVotesPanel {
   }
 
   public finish() {
-    if (this.disposed) return;
+    if (this.disposed || !this.entries.length) return;
     if (this.maskActive) {
       const mode = this.dissolveMode;
       this.stopDissolve();

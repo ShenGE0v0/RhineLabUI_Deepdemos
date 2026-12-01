@@ -10,7 +10,7 @@ if (new URLSearchParams(location.search).has("scene")) {
   if (controls) controls.style.visibility = "hidden";
 }
 
-void import("./main").catch((error) => {
+void import("./app-entry").catch((error) => {
   console.error(error);
   const loading = document.getElementById("loading");
   if (loading) showStartupError(loading, error);

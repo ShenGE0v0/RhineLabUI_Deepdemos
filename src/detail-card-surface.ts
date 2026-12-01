@@ -512,7 +512,7 @@ export function roundedRectPath(
 
 /**
  * Reserves the frosted glass plate region beneath the 3D top-right sticker for
- * the standalone 3D "查看详情 →" / "收起详情 ←" toggle mesh (detail mode only).
+ * the standalone 3D "查看详情 →" / "收起详情 ↗" toggle mesh (detail mode only).
  */
 export function drawDetailToggleTrigger(
   _c: CanvasRenderingContext2D,
@@ -525,7 +525,7 @@ export function drawDetailToggleTrigger(
 }
 
 /**
- * Renders the borderless "查看详情 →" / "收起详情 ←" trigger onto its dedicated
+ * Renders the borderless "查看详情 →" / "收起详情 ↗" trigger onto its dedicated
  * HiDPI transparent canvas so entrance, exit, and switch mist dissolves animate
  * independently without redrawing the full cassette face canvas.
  */
@@ -539,7 +539,7 @@ export function drawStandaloneDetailToggle(
   if (!c) return;
 
   const hoveredToggle = options.hovered;
-  const toggleLabel = options.drawerOpen ? "收起详情 ←" : "查看详情 →";
+  const toggleLabel = options.drawerOpen ? "收起详情 ↗" : "查看详情 →";
   const toggleShift = hoveredToggle ? (options.drawerOpen ? -6 : 6) : 0;
   const toggleRight =
     FACE_NOTE_RECT.x + FACE_NOTE_RECT.w - TOGGLE_BADGE_X + toggleShift;

@@ -30,3 +30,5 @@ public/fonts/novecento/
 # Local-only scraped test data. Never commit or publish these files.
 /.local-test-data/
 /public/data/deepdemos.json
+/public/archives/
+/public/assets/covers/

@@ -9,8 +9,16 @@ function refresh() {
   if (notice) notice.hidden = !registration?.waiting;
 }
 
+export function syncPwaNotice() {
+  if (started) refresh();
+}
+
 export async function initPwa() {
-  if (started || !import.meta.env.PROD || !window.isSecureContext || !("serviceWorker" in navigator)) return;
+  if (started) {
+    refresh();
+    return;
+  }
+  if (!import.meta.env.PROD || !window.isSecureContext || !("serviceWorker" in navigator)) return;
   started = true;
   try {
     registration = await navigator.serviceWorker.register(assetUrl("sw.js"), {

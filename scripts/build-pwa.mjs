@@ -18,9 +18,10 @@ for (const entry of rawEntries) {
 }
 
 // Stratified PWA precache: only core shell, JS/CSS bundles, versioned GLB,
-// provider SVGs, icons, TXT downloads, and license notices are precached on
+// provider SVGs, icons and license notices are precached on
 // install (<= 120 files). Font shards (.woff2) and covers are cached on demand
-// at runtime by sw.js so initial offline installation never downloads unused
+// at runtime by sw.js when provided externally; this data-free build has no covers.
+// Initial offline installation never downloads unused
 // unicode-range font shards.
 const files = allFiles
   .filter(

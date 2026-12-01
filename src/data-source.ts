@@ -161,7 +161,7 @@ export async function resolveBootstrapDataset(
     normalizeArchiveDataset(payload);
     return payload;
   } catch (error) {
-    if (!signal?.aborted) console.warn("[archive] 启动数据源不可用，使用内置演示数据。", error);
+    if (!signal?.aborted) console.warn("[archive] 启动数据源不可用，进入空状态。", error);
     return null;
   }
 }
@@ -201,7 +201,7 @@ export async function resolveBootstrapModelVotes(
   } catch (error) {
     if (!signal?.aborted) {
       console.warn(
-        "[model-votes] 启动模型票数数据源不可用，使用内置演示数据。",
+        "[model-votes] 启动模型票数数据源不可用，保持空榜单。",
         error,
       );
     }

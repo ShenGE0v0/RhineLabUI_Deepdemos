@@ -1,3 +1,4 @@
+import { installBrowserTestData } from "./archive-test-fixture.mjs";
 // Requires the Vite dev server so the test can inspect actual instance matrices.
 // REVIEW_URL defaults to http://127.0.0.1:5191/; PLAYWRIGHT_MODULE may use a local install.
 import assert from "node:assert/strict";
@@ -22,6 +23,7 @@ try {
     viewport: { width: 1440, height: 900 }, serviceWorkers: "block",
   });
   page.on("pageerror", error => errors.push(error.message));
+  await installBrowserTestData(page);
   await page.goto(url.href);
   await page.waitForFunction(() => window.rhine?.stats().startup === "started" &&
     !window.rhine.stats().intro && !document.querySelector("#loading"));
@@ -174,6 +176,7 @@ try {
 
   const reduced = await browser.newPage({ reducedMotion: "reduce", serviceWorkers: "block" });
   reduced.on("pageerror", error => errors.push(error.message));
+  await installBrowserTestData(reduced);
   await reduced.goto(url.href);
   await reduced.waitForFunction(() => window.rhine?.stats().startup === "started");
   assert.equal(await reduced.evaluate(() => {

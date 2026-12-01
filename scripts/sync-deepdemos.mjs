@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import {
@@ -208,12 +208,15 @@ export function modelVotes(models) {
 }
 
 async function sync() {
-  const original = await loadContent();
+  await loadContent();
+  let original;
+  try { original = JSON.parse(await readFile(new URL(".local-test-data/deepdemos/archives.json", root), "utf8")); }
+  catch (error) { if (error.code !== "ENOENT") throw error; }
   const startedAt = new Date().toISOString();
   const demos = await collect("demos");
   const models = await collect("models");
   const records = demos.map(mapDemo);
-  const builtin = refreshBuiltin(original, records);
+  const builtin = original ? refreshBuiltin(original, records) : { categories: [], columns: [], records: [] };
   const localCovers = new Map(
     builtin.records.map((record) => [record.source, record.cover]),
   );
@@ -254,6 +257,7 @@ async function sync() {
   Object.assign(snapshot.provenance, marker);
   const localBuiltin = {
     ...builtin,
+    modelVotes: snapshot.modelVotes,
     provenance: {
       ...snapshot.provenance,
       ...marker,
@@ -262,15 +266,18 @@ async function sync() {
         .length,
     },
   };
-  await mkdir(new URL("archives/", local), { recursive: true });
+  await mkdir(local, { recursive: true });
   await writeFile(
     new URL("catalogue.json", local),
     JSON.stringify(snapshot, null, 2) + "\n",
   );
-  await writeFile(
-    new URL("archives.json", local),
-    JSON.stringify(localBuiltin, null, 2) + "\n",
-  );
+  if (builtin.records.length) {
+    await mkdir(new URL("archives/", local), { recursive: true });
+    await writeFile(
+      new URL("archives.json", local),
+      JSON.stringify(localBuiltin, null, 2) + "\n",
+    );
+  }
   for (const record of builtin.records) {
     await writeFile(
       new URL(`archives/DEEPDEMOS-${record.id}.txt`, local),
@@ -285,7 +292,9 @@ async function sync() {
   );
   await writeFile(
     new URL("README.md", local),
-    "# 本地临时测试数据\n\n此目录仅供本机开发测试，已由 Git 忽略，不提交、不发布。catalogue.json 为完整目录；archives.json 与 archives/ 为四十份测试档案及 TXT。\n",
+    builtin.records.length
+      ? `# 本地临时测试数据\n\n此目录仅供本机开发测试，已由 Git 忽略，不提交、不发布。catalogue.json 为完整目录；archives.json 与 archives/ 为 ${builtin.records.length} 份测试档案及 TXT。\n`
+      : "# 本地临时测试数据\n\n此目录仅供本机开发测试，已由 Git 忽略，不提交、不发布。catalogue.json 为完整目录；当前无本地测试档案槽位备份。\n",
   );
 }
 
