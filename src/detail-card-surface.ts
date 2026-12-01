@@ -99,9 +99,36 @@ const STICKER_TEXT_RIGHT =
   STICKER_CANVAS_W - STICKER_PAD - STICKER_CONTENT_INSET;
 const STICKER_TEXT_W = STICKER_TEXT_RIGHT - STICKER_TEXT_X;
 const STICKER_HEADER_H = 46;
-const STICKER_DESC_TITLE_Y = 111;
-const STICKER_DESC_BODY_Y = 181;
-const STICKER_BODY_LINE_H = 82;
+/** Micro label introducing the classification stamp. */
+const STICKER_CATEGORY_MICRO = "分类";
+const STICKER_CATEGORY_GAP = 8;
+/**
+ * Shared ink language of the classification stamp across every paper surface.
+ * Kept deliberately dark: the 3D sticker is lit and minified to ~0.3×, where a
+ * mid-tone amber turns into a smudge on the cream plate.
+ */
+const STICKER_CATEGORY_MICRO_INK = "rgba(58, 48, 38, 0.86)";
+const STICKER_CATEGORY_VALUE_INK = "#4e3416";
+/**
+ * Label footer stamp typography. The classification sits on the footer row beside
+ * the copy trigger — the only stretch of the sticker that stays legible at the
+ * ~0.3× scale the 3D sticker is actually viewed at.
+ */
+const STICKER_STAMP_VALUE_SIZE = 44;
+const STICKER_STAMP_MICRO_FONT = "600 26px MiSans, sans-serif";
+const STICKER_STAMP_VALUE_FONT = `700 ${STICKER_STAMP_VALUE_SIZE}px MiSans, sans-serif`;
+/** Warm cotton-paper detail card meta row stamp typography. */
+const CARD_META_MICRO_FONT = "600 20px MiSans, sans-serif";
+const CARD_META_VALUE_FONT = "700 27px MiSans, sans-serif";
+/** Keeps the card's category stamp from crowding out date / author. */
+const CARD_META_CATEGORY_MAX_W = 420;
+/**
+ * 「描述」sits `106 px` down so its tall CJK glyph box clears the index band's
+ * hairline (band bottom `62`) by ~12 px even after the 3D sticker is minified.
+ */
+const STICKER_DESC_TITLE_Y = 106;
+const STICKER_DESC_BODY_Y = 168;
+const STICKER_BODY_LINE_H = 80;
 const STICKER_DIVIDER_Y = 286;
 const STICKER_FOOTER_Y = 331;
 const STICKER_COPY_BTN_W = 264;
@@ -116,6 +143,19 @@ export const STICKER_COPY_BTN_RECT: RectBox = {
   w: STICKER_COPY_BTN_W,
   h: STICKER_COPY_HIT_BOTTOM - STICKER_COPY_HIT_TOP,
 };
+/** Gap kept between the footer classification run and the copy trigger. */
+const STICKER_CATEGORY_RIGHT_RESERVE = 40;
+/** The label reads as an index entry, never as a heading. */
+const STICKER_CATEGORY_MAX_CHARS = 8;
+/**
+ * Derived from both the hierarchy cap above and the real space left of the copy
+ * trigger, so widening the trigger or the type size can never let the category
+ * run underneath it.
+ */
+const STICKER_CATEGORY_MAX_W = Math.min(
+  STICKER_STAMP_VALUE_SIZE * STICKER_CATEGORY_MAX_CHARS,
+  STICKER_COPY_BTN_RECT.x - STICKER_TEXT_X - STICKER_CATEGORY_RIGHT_RESERVE,
+);
 
 function inRect(
   x: number,
@@ -269,6 +309,63 @@ function ellipsizeStickerLine(
     }
   }
   return `${characters.slice(0, fittingCount).join("").trimEnd()}…`;
+}
+
+/** Normalizes a record category into a single-line, whitespace-collapsed run. */
+function resolveStickerCategory(record: ArchiveRecord | undefined): string {
+  return (record?.category ?? "").replace(/\s+/gu, " ").trim();
+}
+
+interface StickerCategoryStamp {
+  /** Classification name already trimmed to the row's width budget. */
+  value: string;
+  /** Measured width of the micro "分类" label. */
+  microW: number;
+}
+
+/**
+ * Measures the label's classification stamp. The category is trimmed to the
+ * stamp's width budget so a long or hostile name never eats the footer row.
+ * Returns null when the record carries no category, leaving the row untouched.
+ */
+function measureStickerCategoryStamp(
+  c: CanvasRenderingContext2D,
+  category: string,
+): StickerCategoryStamp | null {
+  if (!category) return null;
+  const savedFont = c.font;
+  c.font = STICKER_STAMP_MICRO_FONT;
+  const microW = c.measureText(STICKER_CATEGORY_MICRO).width;
+  c.font = STICKER_STAMP_VALUE_FONT;
+  let value = category;
+  if (c.measureText(value).width > STICKER_CATEGORY_MAX_W) {
+    value = ellipsizeStickerLine(c, value, STICKER_CATEGORY_MAX_W);
+  }
+  c.font = savedFont;
+  return { value, microW };
+}
+
+/**
+ * Paints the label's classification stamp from `leftX` on an alphabetic baseline:
+ * muted micro "分类" followed by the deep amber value. Ink only — zero fill, zero
+ * frame, zero accent bar, matching the label's borderless language.
+ */
+function drawStickerCategoryStamp(
+  c: CanvasRenderingContext2D,
+  stamp: StickerCategoryStamp,
+  leftX: number,
+  baselineY: number,
+) {
+  c.save();
+  c.textAlign = "left";
+  c.textBaseline = "alphabetic";
+  c.font = STICKER_STAMP_MICRO_FONT;
+  c.fillStyle = STICKER_CATEGORY_MICRO_INK;
+  c.fillText(STICKER_CATEGORY_MICRO, leftX, baselineY);
+  c.font = STICKER_STAMP_VALUE_FONT;
+  c.fillStyle = STICKER_CATEGORY_VALUE_INK;
+  c.fillText(stamp.value, leftX + stamp.microW + STICKER_CATEGORY_GAP, baselineY);
+  c.restore();
 }
 
 /**
@@ -578,15 +675,15 @@ export function drawIndustrialDieCutSticker(
   const textX = STICKER_TEXT_X;
   const textW = STICKER_TEXT_W;
 
-  // Section 1: prominent description preview
+  // Section 1: description preview
   c.textAlign = "left";
   c.textBaseline = "alphabetic";
-  c.fillStyle = "#655747";
-  c.font = "600 38px MiSans, sans-serif";
+  c.fillStyle = "#4a4038";
+  c.font = "600 36px MiSans, sans-serif";
   c.fillText("描述", textX, STICKER_DESC_TITLE_Y);
 
   c.fillStyle = "#171410";
-  c.font = "600 68px MiSans, sans-serif";
+  c.font = "600 58px MiSans, sans-serif";
   const abstractText = record?.abstract?.trim() || "暂无作品简介。";
   const abstractLines = wrapStickerTextLines(c, abstractText, textW, 2);
   abstractLines.forEach((line, idx) => {
@@ -603,6 +700,14 @@ export function drawIndustrialDieCutSticker(
   c.lineTo(STICKER_TEXT_RIGHT, STICKER_DIVIDER_Y);
   c.stroke();
   c.restore();
+
+  // Footer row: classification stamp on the left, copy trigger on the right.
+  c.textAlign = "left";
+  c.textBaseline = "alphabetic";
+  const stamp = measureStickerCategoryStamp(c, resolveStickerCategory(record));
+  if (stamp) {
+    drawStickerCategoryStamp(c, stamp, textX, STICKER_FOOTER_Y);
+  }
 
   if (state.interactive && resolveRecordPrompt(record)) {
     const copyLabel = state.copied ? "已复制 ✓" : "复制提示词";
@@ -969,30 +1074,94 @@ export function drawDetailUnderlayCard(
   // Top metadata strip (no duplicated big title — cassette header already shows it)
   c.textAlign = "left";
   c.textBaseline = "alphabetic";
-  c.fillStyle = "#5c5246";
-  c.font = "600 27px MiSans, sans-serif";
-  const metaParts = [
-    record?.id || "X-000",
-    record?.category || "ARCHIVE",
-    record?.date || "0000-00-00",
-    record?.department && record.department !== "未标注"
-      ? record.department
-      : null,
-    record?.lead ? `作者：${record.lead}` : null,
-  ].filter(Boolean);
-  c.fillText(metaParts.join("   ·   "), padX, COVER_PAD + 58);
+  const metaBaselineY = COVER_PAD + 58;
+  const openLabel = "打开原作品 ↗";
+  // Reserve the right-hand source link before the meta run starts painting.
+  c.font = "600 29px MiSans, sans-serif";
+  const openReserve = record?.source ? c.measureText(openLabel).width + 44 : 0;
+  const metaLimitX = w - padX - openReserve;
+  const metaSep = "   ·   ";
+  const metaFont = "600 27px MiSans, sans-serif";
+  const metaSepInk = "rgba(92, 78, 62, 0.45)";
+  const metaInk = "#5c5246";
+  interface MetaRun {
+    text: string;
+    font: string;
+    color: string;
+    gapAfter?: number;
+  }
+  let metaX = padX;
+  /**
+   * Paints one whole entry (separator + its runs) only when it fully fits, so a
+   * hostile or over-long field never leaves a dangling separator or a lone
+   * ellipsis before the reserved source link.
+   */
+  const paintMetaGroup = (runs: MetaRun[]) => {
+    let total = 0;
+    for (const run of runs) {
+      c.font = run.font;
+      total += c.measureText(run.text).width + (run.gapAfter ?? 0);
+    }
+    if (metaX + total > metaLimitX) return;
+    for (const run of runs) {
+      c.font = run.font;
+      c.fillStyle = run.color;
+      c.fillText(run.text, metaX, metaBaselineY);
+      metaX += c.measureText(run.text).width + (run.gapAfter ?? 0);
+    }
+  };
+  paintMetaGroup([{ text: record?.id || "X-000", font: metaFont, color: metaInk }]);
+  const categoryText = resolveStickerCategory(record);
+  if (categoryText) {
+    c.font = CARD_META_VALUE_FONT;
+    const trimmedCategory =
+      c.measureText(categoryText).width > CARD_META_CATEGORY_MAX_W
+        ? ellipsizeStickerLine(c, categoryText, CARD_META_CATEGORY_MAX_W)
+        : categoryText;
+    paintMetaGroup([
+      { text: metaSep, font: metaFont, color: metaSepInk },
+      // Same classification stamp language as the 3D label: muted micro prefix,
+      // deep amber value, zero fill and zero frame.
+      {
+        text: STICKER_CATEGORY_MICRO,
+        font: CARD_META_MICRO_FONT,
+        color: STICKER_CATEGORY_MICRO_INK,
+        gapAfter: STICKER_CATEGORY_GAP,
+      },
+      {
+        text: trimmedCategory,
+        font: CARD_META_VALUE_FONT,
+        color: STICKER_CATEGORY_VALUE_INK,
+      },
+    ]);
+  }
+  paintMetaGroup([
+    { text: metaSep, font: metaFont, color: metaSepInk },
+    { text: record?.date || "0000-00-00", font: metaFont, color: metaInk },
+  ]);
+  if (record?.department && record.department !== "未标注") {
+    paintMetaGroup([
+      { text: metaSep, font: metaFont, color: metaSepInk },
+      { text: record.department, font: metaFont, color: metaInk },
+    ]);
+  }
+  if (record?.lead) {
+    paintMetaGroup([
+      { text: metaSep, font: metaFont, color: metaSepInk },
+      { text: `作者：${record.lead}`, font: metaFont, color: metaInk },
+    ]);
+  }
 
   let openSourceRect: RectBox | null = null;
   if (record?.source) {
     const hoverOpen = state.hovered === "card-open-source";
-    const openLabel = "打开原作品 ↗";
     c.textAlign = "right";
     c.fillStyle = hoverOpen ? "#171410" : "#3d352c";
     c.font = hoverOpen
       ? "700 29px MiSans, sans-serif"
       : "600 29px MiSans, sans-serif";
     const ow = c.measureText(openLabel).width;
-    c.fillText(openLabel, w - padX, COVER_PAD + 58);
+    c.fillText(openLabel, w - padX, metaBaselineY);
     if (hoverOpen) {
       c.fillRect(w - padX - ow, COVER_PAD + 65, ow, 2.5);
     }

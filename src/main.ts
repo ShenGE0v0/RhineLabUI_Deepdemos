@@ -522,6 +522,12 @@ let pendingMobileBarExpandFocus = false;
 const pointerIsCoarse = () => matchMedia("(pointer: coarse)").matches;
 type MobileSheetState = "off" | "bar" | "open";
 
+/** 与 3D 标签头同款的分类标注文案（无底、无框，仅靠前缀与字重区分）。 */
+function categoryLabel(category: string | undefined): string {
+  const name = (category ?? "").replace(/\s+/gu, " ").trim();
+  return name ? `分类 ${name}` : "";
+}
+
 function clearMobileSheetCopyFeedback() {
   if (mobileSheetCopiedTimer) {
     window.clearTimeout(mobileSheetCopiedTimer);
@@ -693,7 +699,13 @@ function populateMobileSheetBody(record: (typeof records)[number]) {
   ) {
     mobileSheetCollapse.focus({ preventScroll: true });
   }
-  $("#mobile-sheet-meta").textContent = [record.id, record.category, record.date].join(" · ");
+  $("#mobile-sheet-meta").textContent = [
+    record.id,
+    categoryLabel(record.category),
+    record.date,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const prov = modelProvider(record.en);
   if (prov) {
     mobileSheetProvider.src = assetUrl(modelProviderAssetPath(prov));
@@ -973,7 +985,14 @@ function syncDetailAccess() {
   }
   const prompt = resolveRecordPrompt(record);
   $("#detail-access-title").textContent = record.title;
-  $("#detail-access-meta").textContent = [record.id, record.category, record.date, record.en].join(" · ");
+  $("#detail-access-meta").textContent = [
+    record.id,
+    categoryLabel(record.category),
+    record.date,
+    record.en,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   $("#detail-access-description").textContent = record.abstract;
   $("#detail-access-prompt").textContent = prompt || "暂无首轮提示词。";
   $("#detail-access-findings").textContent = record.findings.join("\n");
