@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ArchiveShowcase } from "@/components/archive-showcase";
+import { ArchiveCoverPreview } from "@/components/archive-showcase/ArchiveCoverPreview";
 import type { ArchiveRecordInput } from "@/data";
 import type { ModelVotePayload } from "@/model-votes-data";
 
@@ -305,6 +306,155 @@ describe("ArchiveShowcase", () => {
       unmount();
     } finally {
       portalHost.remove();
+    }
+  });
+
+  it("restores cover canvas size under React 18 StrictMode and guards morph drawImage", async () => {
+    const drawImageCalls: Array<{ w: number; h: number }> = [];
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    const origImage = globalThis.Image;
+
+    HTMLCanvasElement.prototype.getContext = function () {
+      return {
+        clearRect: vi.fn(),
+        save: vi.fn(),
+        restore: vi.fn(),
+        beginPath: vi.fn(),
+        roundRect: vi.fn(),
+        clip: vi.fn(),
+        stroke: vi.fn(),
+        strokeRect: vi.fn(),
+        drawImage(source: CanvasImageSource) {
+          if (source instanceof HTMLCanvasElement) {
+            if (source.width === 0 || source.height === 0) {
+              throw new DOMException(
+                "Canvas width or height is 0",
+                "InvalidStateError",
+              );
+            }
+            drawImageCalls.push({ w: source.width, h: source.height });
+          }
+        },
+      } as unknown as RenderingContext;
+    } as typeof HTMLCanvasElement.prototype.getContext;
+
+    class MockImage {
+      complete = true;
+      naturalWidth = 640;
+      naturalHeight = 360;
+      decoding = "async";
+      referrerPolicy = "";
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      decode = vi.fn(async () => {});
+      removeAttribute = vi.fn();
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    globalThis.Image = MockImage as unknown as typeof Image;
+
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.id === "clean-archive-cover") {
+          return {
+            x: 0,
+            y: 0,
+            top: 0,
+            left: 0,
+            right: 320,
+            bottom: 180,
+            width: 320,
+            height: 180,
+            toJSON: () => ({}),
+          };
+        }
+        return {
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          width: 0,
+          height: 0,
+          toJSON: () => ({}),
+        };
+      });
+
+    try {
+      const { rerender, unmount } = render(
+        <StrictMode>
+          <ArchiveCoverPreview
+            src="https://example.test/cover-a.webp"
+            visible
+            animated
+            touchInteractive={false}
+            modalOpen={false}
+            onTouchOpen={vi.fn()}
+          />
+        </StrictMode>,
+      );
+
+      await waitFor(() => {
+        const canvas = document.querySelector<HTMLCanvasElement>(
+          "#clean-archive-cover .clean-cover-frame--in canvas",
+        );
+        expect(canvas?.width).toBe(320);
+        expect(canvas?.height).toBe(180);
+      });
+
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 150));
+      });
+
+      rerender(
+        <StrictMode>
+          <ArchiveCoverPreview
+            src="https://example.test/cover-b.webp"
+            visible
+            animated
+            touchInteractive={false}
+            modalOpen={false}
+            onTouchOpen={vi.fn()}
+          />
+        </StrictMode>,
+      );
+
+      await waitFor(() =>
+        expect(document.getElementById("clean-archive-cover")?.dataset.src).toBe(
+          "https://example.test/cover-b.webp",
+        ),
+      );
+
+      rerender(
+        <StrictMode>
+          <ArchiveCoverPreview
+            src="https://example.test/cover-a.webp"
+            visible
+            animated
+            touchInteractive={false}
+            modalOpen={false}
+            onTouchOpen={vi.fn()}
+          />
+        </StrictMode>,
+      );
+
+      await waitFor(() =>
+        expect(document.getElementById("clean-archive-cover")?.dataset.src).toBe(
+          "https://example.test/cover-a.webp",
+        ),
+      );
+      expect(drawImageCalls.every((c) => c.w === 320 && c.h === 180)).toBe(
+        true,
+      );
+
+      unmount();
+    } finally {
+      rectSpy.mockRestore();
+      HTMLCanvasElement.prototype.getContext = origGetContext;
+      globalThis.Image = origImage;
     }
   });
 });

@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -108,6 +109,15 @@ export const MobileDetailSheet = forwardRef<
     },
     [clearCopiedFeedback],
   );
+
+  useLayoutEffect(() => {
+    const sheetEl = sheetRef.current;
+    if (!sheetEl) return;
+    if (sheetEl.dataset.state === undefined) {
+      sheetEl.dataset.state = "off";
+      sheetEl.hidden = true;
+    }
+  }, []);
 
   useEffect(() => {
     const sheetEl = sheetRef.current;
@@ -425,8 +435,6 @@ export const MobileDetailSheet = forwardRef<
       ref={sheetRef}
       className="mobile-detail-sheet"
       aria-label="作品详情"
-      data-state="off"
-      hidden
     >
       <div ref={barRef} className="mobile-sheet-bar">
         <GhostButton

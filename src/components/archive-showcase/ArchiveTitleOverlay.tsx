@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
 } from "react";
 import type { ModelProvider } from "@/model-provider";
@@ -753,6 +754,17 @@ export const ArchiveTitleOverlay = forwardRef<
     textMask,
   ]);
 
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    if (root.dataset.visibility === undefined) {
+      root.dataset.visibility = "visible";
+    }
+    if (root.dataset.dissolving === undefined) {
+      root.dataset.dissolving = "false";
+    }
+  }, []);
+
   useEffect(() => {
     const readyProviders = readyProvidersRef.current;
     const prewarmed = prewarmedRef.current;
@@ -802,8 +814,6 @@ export const ArchiveTitleOverlay = forwardRef<
         ref={rootRef}
         className="clean-archive-title"
         aria-hidden="true"
-        data-visibility="visible"
-        data-dissolving="false"
       >
         <EtchMaskDefs
           masks={[outIconMask, outTextMask, iconMask, textMask]}

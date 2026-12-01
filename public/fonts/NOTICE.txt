@@ -13,4 +13,4 @@ Package source, integrity and file hashes in repository: misans-webfont-4.3.1/so
 Upstream README in repository: misans-webfont-4.3.1/UPSTREAM-README.md
 Font license: MiSans-license.pdf (retained separately from upstream tooling license).
 
-Production uses the complete Regular, Demibold and Bold glyph sets. Unreferenced Light shards and source metadata are excluded from builds; source font bytes remain unchanged.
+Production retains the complete Regular (400), Demibold (600), and Bold (700) glyph sets. Unreferenced Light shards were removed from the repository; source metadata is excluded from builds and retained font bytes remain unchanged.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import {
   mkdtemp,
   mkdir,
@@ -155,11 +156,11 @@ test("all used MiSans weights retain their complete upstream character coverage"
     );
     assert.deepEqual(codepoints(blocks.join("\n")), codepoints(upstream));
   }
-  const light = await readFile(
-    new URL(`../public/${fontRoot}light/upstream.css.txt`, import.meta.url),
-    "utf8",
+  assert.equal(css.includes("font-weight:300;"), false);
+  assert.equal(
+    existsSync(new URL(`../public/${fontRoot}light`, import.meta.url)),
+    false,
   );
-  assert.equal(codepoints(light).has(0x2205), false);
   assert.match(
     await readFile(
       new URL(

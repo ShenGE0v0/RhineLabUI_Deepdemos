@@ -183,6 +183,6 @@
 
 ## 9. 构建体积边界
 
-`pnpm build` 在 Vite 后运行 `trim-build.mjs`：只裁剪 dist 中未被任何构建 CSS 引用的 MiSans 分片、字体构建元数据和重复无哈希 GLB，不修改仓库字体或 Blender 源资产。当前保留完整 400/600/700 三字重共 565 个分片，每字重 29,415 个字符；300 仅用于空结果符号 ∅，该符号原本就走系统 fallback，选择器 300 保留。新增实际的 300 字重文本时必须恢复 Light 字体声明。
+`pnpm build` 在 Vite 后运行 `trim-build.mjs`：只裁剪 dist 中未被任何构建 CSS 引用的 MiSans 分片、字体构建元数据和重复无哈希 GLB，不修改保留的字体分片或 Blender 源资产。当前仓库保留完整 400/600/700 三字重（`light/` 300 字重分片已移出仓库；300 仅用于空结果符号 ∅，该符号原本就走系统 fallback）。新增实际的 300 字重文本时需重新引入 Light 字体声明。
 
-裁剪实测（React 18 + Ring UI 7 + Tailwind 4 + Three 适配后）：`trim-build.mjs` 单次裁剪 195 个未引用文件（7.59 MiB），保留 565 个被引用的 MiSans 分片与哈希 GLB（源 WOFF2 全部字节未改）。
+裁剪实测：`trim-build.mjs` 单次裁剪 6 个未引用/冗余文件（1.61 MiB，字体元数据与未哈希重复 GLB），保留 565 个被引用的 MiSans 分片与哈希 GLB（源 WOFF2 全部字节未改）。

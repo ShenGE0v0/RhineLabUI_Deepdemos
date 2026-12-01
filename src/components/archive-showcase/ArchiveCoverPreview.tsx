@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -235,18 +236,27 @@ export const ArchiveCoverPreview = forwardRef<
     cssWRef.current = cssW;
     radiusPxRef.current = borderRadiusPx;
 
-    if (pw === pwRef.current && ph === phRef.current) return true;
+    if (
+      pw === pwRef.current &&
+      ph === phRef.current &&
+      displayCanvas.width === pw &&
+      displayCanvas.height === ph &&
+      outCanvas.width === pw &&
+      outCanvas.height === ph
+    ) {
+      return true;
+    }
 
     let savedOut: HTMLCanvasElement | null = null;
     if (
       preserveOut &&
       hasOutPixelsRef.current &&
-      pwRef.current > 0 &&
-      phRef.current > 0
+      outCanvas.width > 0 &&
+      outCanvas.height > 0
     ) {
       savedOut = document.createElement("canvas");
-      savedOut.width = pwRef.current;
-      savedOut.height = phRef.current;
+      savedOut.width = outCanvas.width;
+      savedOut.height = outCanvas.height;
       savedOut.getContext("2d")?.drawImage(outCanvas, 0, 0);
     }
 
@@ -541,6 +551,8 @@ export const ArchiveCoverPreview = forwardRef<
           !keepExistingOut &&
           outCtx &&
           displayCanvasRef.current &&
+          displayCanvasRef.current.width > 0 &&
+          displayCanvasRef.current.height > 0 &&
           pwRef.current > 0 &&
           phRef.current > 0
         ) {
@@ -738,6 +750,45 @@ export const ArchiveCoverPreview = forwardRef<
   }, [clearCoalesce, dispatchShow]);
 
   useEffect(() => {
+    disposedRef.current = false;
+    const imageCache = imageCacheRef.current;
+    const displayCanvas = displayCanvasRef.current;
+    const outCanvas = outCanvasRef.current;
+    const inFrame = inFrameRef.current ?? undefined;
+    const shell = shellRef.current ?? undefined;
+    return () => {
+      disposedRef.current = true;
+      loadTokenRef.current += 1;
+      loadingSrcRef.current = null;
+      desiredVisibleRef.current = false;
+      desiredSrcRef.current = null;
+      displayedSrcRef.current = null;
+      hasImageRef.current = false;
+      hasCanvasPixelsRef.current = false;
+      hasOutPixelsRef.current = false;
+      pwRef.current = 0;
+      phRef.current = 0;
+      clearCoalesce();
+      clearLoader();
+      cancelRaf();
+      clearOutgoingFrame();
+      clearMistEtchStyles(inFrame);
+      clearMistEtchStyles(shell);
+      animKindRef.current = "none";
+      activeImgRef.current = null;
+      imageCache.clear();
+      if (displayCanvas) {
+        displayCanvas.width = 0;
+        displayCanvas.height = 0;
+      }
+      if (outCanvas) {
+        outCanvas.width = 0;
+        outCanvas.height = 0;
+      }
+    };
+  }, [cancelRaf, clearCoalesce, clearLoader, clearOutgoingFrame]);
+
+  useEffect(() => {
     if (disposedRef.current) return;
 
     if (!visible || !src) {
@@ -781,6 +832,8 @@ export const ArchiveCoverPreview = forwardRef<
           hasOutPixelsRef.current &&
           displayCtx &&
           outCanvasRef.current &&
+          outCanvasRef.current.width > 0 &&
+          outCanvasRef.current.height > 0 &&
           pwRef.current > 0 &&
           phRef.current > 0
         ) {
@@ -1020,36 +1073,15 @@ export const ArchiveCoverPreview = forwardRef<
 
   useImperativeHandle(ref, () => ({ finish, resize }), [finish, resize]);
 
-  useEffect(() => {
-    disposedRef.current = false;
-    const imageCache = imageCacheRef.current;
-    const displayCanvas = displayCanvasRef.current;
-    const outCanvas = outCanvasRef.current;
-    const inFrame = inFrameRef.current ?? undefined;
-    const shell = shellRef.current ?? undefined;
-    return () => {
-      disposedRef.current = true;
-      loadTokenRef.current += 1;
-      loadingSrcRef.current = null;
-      clearCoalesce();
-      clearLoader();
-      cancelRaf();
-      clearOutgoingFrame();
-      clearMistEtchStyles(inFrame);
-      clearMistEtchStyles(shell);
-      animKindRef.current = "none";
-      activeImgRef.current = null;
-      imageCache.clear();
-      if (displayCanvas) {
-        displayCanvas.width = 0;
-        displayCanvas.height = 0;
-      }
-      if (outCanvas) {
-        outCanvas.width = 0;
-        outCanvas.height = 0;
-      }
-    };
-  }, [cancelRaf, clearCoalesce, clearLoader, clearOutgoingFrame]);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    if (root.dataset.visible === undefined) root.dataset.visible = "false";
+    if (root.dataset.hiding === undefined) root.dataset.hiding = "false";
+    if (root.dataset.instant === undefined) root.dataset.instant = "false";
+    if (root.dataset.dissolving === undefined) root.dataset.dissolving = "false";
+    if (root.dataset.src === undefined) root.dataset.src = "";
+  }, []);
 
   const canOpen =
     touchInteractive &&
@@ -1069,11 +1101,6 @@ export const ArchiveCoverPreview = forwardRef<
       id="clean-archive-cover"
       ref={rootRef}
       className="clean-archive-cover"
-      data-visible="false"
-      data-hiding="false"
-      data-instant="false"
-      data-dissolving="false"
-      data-src=""
       aria-hidden={canOpen ? undefined : "true"}
       role={canOpen ? "button" : undefined}
       aria-label={canOpen ? "打开当前作品详情" : undefined}

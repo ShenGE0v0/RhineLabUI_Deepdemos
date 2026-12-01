@@ -2,6 +2,7 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
 } from "react";
 import { GhostButton } from "@/components/ui";
@@ -54,6 +55,15 @@ export const MobileControls = forwardRef<
   const backStateRef = useRef(backVisible);
   dockStateRef.current = dockVisible;
   backStateRef.current = backVisible;
+
+  useLayoutEffect(() => {
+    if (dockRef.current && dockRef.current.dataset.visibility === undefined) {
+      dockRef.current.dataset.visibility = "hidden";
+    }
+    if (backRef.current && backRef.current.dataset.visibility === undefined) {
+      backRef.current.dataset.visibility = "hidden";
+    }
+  }, []);
 
   useEffect(() => {
     const dockEl = dockRef.current;
@@ -205,7 +215,6 @@ export const MobileControls = forwardRef<
         ref={dockRef}
         className="mobile-dock"
         aria-label="档案导航"
-        data-visibility="hidden"
       >
         <GhostButton data-action="open-search" onClick={onOpenSearch}>
           检索
@@ -216,7 +225,6 @@ export const MobileControls = forwardRef<
         ref={backRef}
         className="mobile-detail-back"
         data-action="back-to-archive"
-        data-visibility="hidden"
         onClick={onBackToArchive}
       >
         ← 返回

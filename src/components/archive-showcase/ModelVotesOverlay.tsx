@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1193,6 +1194,19 @@ export const ModelVotesOverlay = forwardRef<
     shouldAnimateIndicator,
   ]);
 
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    if (root.dataset.phase === undefined) {
+      root.dataset.phase = "hidden";
+      root.hidden = true;
+    }
+    if (root.dataset.dissolving === undefined) root.dataset.dissolving = "false";
+    if (root.dataset.hiding === undefined) root.dataset.hiding = "false";
+    if (root.dataset.countdown === undefined) root.dataset.countdown = "idle";
+    if (root.dataset.rowHovered === undefined) root.dataset.rowHovered = "false";
+  }, []);
+
   const expanded = phase === "expanded";
   const count = entries.length;
 
@@ -1202,13 +1216,7 @@ export const ModelVotesOverlay = forwardRef<
       ref={rootRef}
       className="model-votes"
       aria-label="模型票数排行"
-      data-phase="hidden"
-      data-dissolving="false"
-      data-hiding="false"
-      data-countdown="idle"
-      data-row-hovered="false"
       style={{ "--stack-count": String(Math.max(1, count)) } as CSSProperties}
-      hidden
     >
       <EtchMaskDefs masks={allMasks} />
       <div ref={stageWrapRef} className="model-votes-stage">
