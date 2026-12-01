@@ -36,7 +36,7 @@
 | 代码边界、红线、命令速查、五步交付 | [AGENTS.md](AGENTS.md) | 每次接手必读 |
 | 视觉、布光、卡匣规格与**全站动效唯一真相** | [DESIGN.md](DESIGN.md) | 修改 UI、样式、动效、3D 镜头或布光前 |
 | 外部数据接入、`?scene=`/`?data=`、`window.rhine`、`modelVotes`、`createArchiveStore()` | [DATA-INTEGRATION.md](DATA-INTEGRATION.md) | 修改数据层、外部注入、票数榜单或深链前 |
-| 内置 `archives.json` 字段格式与 TXT 导出约束 | [content/README.md](../content/README.md) | 修改内置 40 份档案内容前 |
+| 内置 `archives.json` 字段格式、TXT 导出与本地测试数据隔离 | [content/README.md](../content/README.md) | 修改内置 40 份档案内容前 |
 | PWA 安装、分层缓存与更新恢复页 | [PWA.md](PWA.md) | 修改 `build-pwa.mjs`、`pwa-worker.js` 或 `update.html` 前 |
 | Cloudflare Pages 黑名单打包、缓存头与 308 兼容 | [CLOUDFLARE-DEPLOYMENT.md](CLOUDFLARE-DEPLOYMENT.md) | 修改构建产线、打包脚本或 `_headers` 前 |
 | 六领域总体审计结论、整改状态与剩余低优债 | [AUDIT.md](AUDIT.md) | 规划重构、排查技术债前 |
@@ -170,6 +170,8 @@
 ---
 
 ## 8. 剩余待办与已知边界
+
+本地抓取测试数据仅在 Git 忽略的 `.local-test-data/deepdemos/`，标注 `local-test-only` / `doNotCommit`。开发服可自动加载四十份测试副本，浏览器标题标明「本地测试数据」；完整目录用 `?data=/__local-test-data/catalogue.json`。同步脚本不写已跟踪档案，生产构建不包含本地快照；详见 [本地测试说明](../content/README.md#deepdemos-临时测试快照)。
 
 | 优先级 | 事项 | 当前状态与验收条件 |
 | --- | --- | --- |

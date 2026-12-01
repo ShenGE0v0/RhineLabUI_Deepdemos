@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  archiveColumns,
-  getActiveModelSortId,
-  getArchiveBookmarkScope,
-  records,
-  sortArchiveByModel,
-} from "../src/data.ts";
+import { createArchiveStore } from "../src/data.ts";
 import {
   DEFAULT_MODEL_VOTES,
   getModelVotes,
@@ -103,6 +97,21 @@ test("rejects malformed or empty payloads", () => {
 });
 
 test("sortArchiveByModel reorders records and columns reversibly without altering bookmark scope", () => {
+  const {
+    archiveColumns,
+    getActiveModelSortId,
+    getArchiveBookmarkScope,
+    records,
+    sortArchiveByModel,
+  } = createArchiveStore({
+    columns: ["甲", "乙"],
+    records: [
+      { id: "ds", title: "Exact", en: "DS-FV-0831", category: "乙" },
+      { id: "ds-family", title: "Sibling", en: "DSV41F1017", category: "甲" },
+      { id: "gpt", title: "OpenAI", en: "GPT-ASTRA", category: "甲" },
+      { id: "claude", title: "Other", en: "CLAUDE-SONNET-5.5", category: "乙" },
+    ],
+  });
   const originalIds = records.map((r) => r.id);
   const originalColumns = [...archiveColumns];
   const originalScope = getArchiveBookmarkScope();
@@ -114,7 +123,7 @@ test("sortArchiveByModel reorders records and columns reversibly without alterin
     });
     assert.equal(dsRes.changed, true);
     assert.equal(dsRes.activeId, "ds-fv-0831");
-    assert.equal(dsRes.matchCount, 17);
+    assert.equal(dsRes.matchCount, 2);
     assert.equal(records[0].en, "DS-FV-0831");
     assert.equal(getActiveModelSortId(), "ds-fv-0831");
     assert.equal(getArchiveBookmarkScope(), originalScope);
@@ -126,7 +135,7 @@ test("sortArchiveByModel reorders records and columns reversibly without alterin
     });
     assert.equal(gptRes.changed, true);
     assert.equal(gptRes.activeId, "gpt-6.2-astra");
-    assert.equal(gptRes.matchCount, 3);
+    assert.equal(gptRes.matchCount, 1);
     assert.equal(records[0].en, "GPT-ASTRA");
 
     const emptyRes = sortArchiveByModel({

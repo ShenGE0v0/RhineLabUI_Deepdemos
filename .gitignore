@@ -26,3 +26,7 @@ reference/local-files-connection.js
 public/fonts/novecento/
 .vercel/
 .wrangler/
+
+# Local-only scraped test data. Never commit or publish these files.
+/.local-test-data/
+/public/data/deepdemos.json

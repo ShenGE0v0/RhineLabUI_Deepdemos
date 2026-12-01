@@ -14,6 +14,7 @@
     "test:data": "node scripts/run-tests.mjs data",
     "test:browser": "node scripts/run-tests.mjs browser",
     "export:archives": "node scripts/export-records.mjs",
+    "sync:deepdemos": "node scripts/sync-deepdemos.mjs",
     "build": "tsc && vite build && node scripts/build-pwa.mjs",
     "build:cloudflare": "npm run build && node scripts/package-cloudflare.mjs",
     "format": "prettier --write src scripts index.html package.json tsconfig.json",

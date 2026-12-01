@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, stat, mkdtemp, mkdir, writeFile, copyFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
+import vm from "node:vm";
 import { test } from "node:test";
 import {
   loadContent,
@@ -8,6 +12,7 @@ import {
   archiveText,
 } from "./archive-content.mjs";
 import { escapeHtml } from "../src/html.ts";
+import { modelVotes } from "./sync-deepdemos.mjs";
 import {
   getArchiveBookmarkScope,
   hasStableArchiveId,
@@ -24,6 +29,73 @@ import {
 } from "../src/data-source.ts";
 
 const content = await loadContent();
+test("local test defaults defer to a later host alias and builds reject legacy public snapshots", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "rhine-local-data-check-"));
+  try {
+    await mkdir(join(temporary, "scripts"));
+    await mkdir(join(temporary, ".local-test-data/deepdemos"), { recursive: true });
+    await writeFile(join(temporary, ".local-test-data/deepdemos/archives.json"), "{}");
+    const pluginFile = join(temporary, "scripts/local-test-data-plugin.mjs");
+    await copyFile(new URL("./local-test-data-plugin.mjs", import.meta.url), pluginFile);
+    const { localTestDataPlugin } = await import(pathToFileURL(pluginFile).href);
+    const plugin = localTestDataPlugin();
+    plugin.configResolved({ command: "build" });
+    assert.equal(plugin.transformIndexHtml(), undefined);
+    plugin.buildStart();
+    await mkdir(join(temporary, "public/data"), { recursive: true });
+    await writeFile(join(temporary, "public/data/deepdemos.json"), "{}");
+    assert.throws(() => plugin.buildStart(), /Local test data must stay/);
+    plugin.configResolved({ command: "serve", isPreview: true });
+    assert.equal(plugin.transformIndexHtml(), undefined);
+    plugin.configResolved({ command: "serve", isPreview: false });
+    const script = plugin.transformIndexHtml()[0].children;
+    const events = [];
+    const window = {};
+    const document = { title: "Archive", addEventListener: (_, fn) => events.push(fn) };
+    vm.runInNewContext(script, { window, document, location: { search: "" }, URLSearchParams });
+    const host = { records: [{ title: "Host data" }] };
+    window.__RHINE_DATA__ = { load: () => host };
+    assert.equal(await window.__DEEPDEMOS_DATA__.load(), host);
+    events.forEach((fn) => fn());
+    assert.equal(document.title, "Archive");
+  } finally {
+    const absolute = resolve(temporary);
+    if (!absolute.startsWith(resolve(tmpdir()) + sep) || !absolute.includes("rhine-local-data-check-")) {
+      throw new Error("Unexpected test directory");
+    }
+    await rm(absolute, { recursive: true, force: true });
+  }
+});
+
+test("the optional local DeepDemos snapshot loads completely with unique IDs and its own categories", async (t) => {
+  let snapshot;
+  try {
+    snapshot = JSON.parse(await readFile(new URL("../.local-test-data/deepdemos/catalogue.json", import.meta.url), "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") { t.skip("Local-only test snapshot is not present in a clean checkout"); return; }
+    throw error;
+  }
+  const normalized = normalizeArchiveDataset(snapshot);
+  assert.equal(normalized.records.length, snapshot.provenance.recordCount);
+  assert.equal(new Set(snapshot.records.map((record) => record.id)).size, snapshot.records.length);
+  assert.equal(snapshot.records.filter((record) => record.prompt?.trim()).length, snapshot.provenance.promptCount);
+  assert.deepEqual(normalized.columns, snapshot.columns);
+  assert.equal(snapshot.modelVotes.length, 6);
+  assert.equal(snapshot.provenance.usage, "local-test-only");
+  assert.equal(snapshot.provenance.doNotCommit, true);
+  assert.ok(snapshot.records.every((record) => /^https:\/\/deepdemos\.top\/demo\//.test(record.source)));
+});
+
+test("sync rejects malformed model statistics instead of silently changing the leaderboard", () => {
+  const models = Array.from({ length: 7 }, (_, i) => ({
+    slug: `model-${i}`, name: `Model ${i}`, votes: 10 - i, demo_count: 2, score: 4.5,
+  }));
+  assert.equal(modelVotes(models)[0].id, "model-0");
+  assert.throws(() => modelVotes(models.map((model, i) => i === 0 ? { ...model, votes: "10" } : model)), /Malformed model statistics/);
+  assert.throws(() => modelVotes(models.slice(0, 5)), /six rated models/);
+  assert.equal(modelVotes([...models, { slug: "unrated", name: "Unrated", votes: 0, demo_count: 0, score: null }]).length, 6);
+});
+
 test("detail prompts use only the original text supplied by the dataset", () => {
   const { records } = normalizeArchiveDataset([
     { title: "Missing", abstract: "A short description" },
@@ -44,7 +116,7 @@ test("all forty downloads match the shared content, including the UTF-8 BOM", as
           ),
           "utf8",
         )
-      ).replace(/\r\n/g, "\n"),
+      ),
       archiveText(record),
     );
   }
@@ -302,4 +374,13 @@ test("plain-text punctuation stays literal in HTML and downloadable text", () =>
     "&lt;玻璃&gt; &amp; &quot;实验&quot; &#39;A&#39;",
   );
   assert.ok(archiveText(edited.records[0]).includes(title));
+});
+
+test("download text normalizes mixed source line endings without changing the source", () => {
+  const record = { ...content.records[0], abstract: "一\r\n二\r三\n四", findings: ["甲\r\n乙"] };
+  const exported = archiveText(record);
+  assert.ok(exported.includes("一\n二\n三\n四"));
+  assert.ok(exported.includes("1. 甲\n乙"));
+  assert.ok(!exported.includes("\r"));
+  assert.equal(record.abstract, "一\r\n二\r三\n四");
 });

@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
+import { localTestDataPlugin } from "./scripts/local-test-data-plugin.mjs";
 
 const cassette = "assets/archive-cassette.glb";
 
@@ -35,7 +36,7 @@ export default defineConfig(({ command }) => {
       },
     },
     define: { __RHINE_MODELS__: JSON.stringify(versioned) },
-    plugins: [{
+    plugins: [localTestDataPlugin(), {
       name: "versioned-model-assets",
       configResolved(config) {
         base = config.base;

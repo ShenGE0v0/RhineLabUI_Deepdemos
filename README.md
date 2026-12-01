@@ -37,6 +37,12 @@ npm run preview
 
 每条档案的 `source` 指向 DeepDemos 上的原作页面。可下载文本在 [public/archives/](public/archives/)，文件名形如 `DEEPDEMOS-X-001.txt`。
 
+## 本地临时测试数据
+
+从 DeepDemos 抓取的临时数据仅保存在 Git 忽略的 `.local-test-data/deepdemos/`，JSON 内标注 `local-test-only` / `doNotCommit`，不得提交或发布。`npm run sync:deepdemos` 只刷新这个本地目录，不改仓库内置档案。
+
+运行 `npm run dev` 时，存在本地四十份测试数据则自动加载，并在浏览器标题显示「本地测试数据」；完整目录入口为 `/?scene=archive&data=/__local-test-data/catalogue.json`。生产构建与 `npm run preview` 使用仓库内置数据，不提供本地数据接口。详细说明见 [测试快照说明](content/README.md#deepdemos-临时测试快照)。
+
 ## 修改档案
 
 内置数据的源文件是 [content/archives.json](content/archives.json)。改演示内容时编辑这份 JSON 即可，字段说明见 [档案数据维护](content/README.md)。
