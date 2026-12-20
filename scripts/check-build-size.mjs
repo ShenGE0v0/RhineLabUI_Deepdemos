@@ -78,15 +78,17 @@ test("a missing font aborts trimming before any generated file is removed", asyn
   assert.deepEqual((await readdir(root, { recursive: true })).sort(), before);
 });
 
-test("relative, uppercase and version-query font URLs are retained", async (t) => {
+test("relative, uppercase, version-query and subpath font URLs are retained", async (t) => {
   const { root, put } = await fixture(t);
   await put(`${fontRoot}bold/2.woff2`, "relative font");
   await put(`${fontRoot}demibold/3.woff2`, "uppercase font");
+  await put(`${fontRoot}regular/4.woff2`, "subpath font");
+  await put(`${fontRoot}bold/5.woff2`, "nested subpath font");
   await put(
     "assets/lazy.css",
-    `@font-face{src:url("../${fontRoot}bold/2.woff2?v=1#font")} @font-face{src:URL('/${fontRoot}demibold/3.woff2')}`,
+    `@font-face{src:url("../${fontRoot}bold/2.woff2?v=1#font")} @font-face{src:URL('/${fontRoot}demibold/3.woff2')} @font-face{src:url('/deepdemos/${fontRoot}regular/4.woff2')} @font-face{src:url('/static/v2/${fontRoot}bold/5.woff2')}`,
   );
-  assert.equal((await trimBuild(root)).fontShards, 3);
+  assert.equal((await trimBuild(root)).fontShards, 5);
   assert.equal(
     await readFile(join(root, `${fontRoot}bold/2.woff2`), "utf8"),
     "relative font",
@@ -95,6 +97,27 @@ test("relative, uppercase and version-query font URLs are retained", async (t) =
     await readFile(join(root, `${fontRoot}demibold/3.woff2`), "utf8"),
     "uppercase font",
   );
+  assert.equal(
+    await readFile(join(root, `${fontRoot}regular/4.woff2`), "utf8"),
+    "subpath font",
+  );
+  assert.equal(
+    await readFile(join(root, `${fontRoot}bold/5.woff2`), "utf8"),
+    "nested subpath font",
+  );
+});
+
+test("malformed MiSans font URLs abort instead of being ignored", async (t) => {
+  for (const bad of [
+    `/deepdemos/${fontRoot}regular/sub/1.woff2`,
+    "/deepdemos/misans-webfont-4.3.1/regular/1.woff2",
+  ]) {
+    const { root, put } = await fixture(t);
+    await put("assets/bad.css", `@font-face{src:url('${bad}')}`);
+    const before = (await readdir(root, { recursive: true })).sort();
+    await assert.rejects(trimBuild(root), /Unexpected font URL/);
+    assert.deepEqual((await readdir(root, { recursive: true })).sort(), before);
+  }
 });
 
 test("ambiguous CSS URL escapes abort pruning", async (t) => {

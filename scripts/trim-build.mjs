@@ -41,9 +41,16 @@ export async function trimBuild(directory) {
       const url = new URL(raw, `https://build.invalid/${file}`);
       if (url.origin !== "https://build.invalid") continue;
       const path = decodeURIComponent(url.pathname).slice(1);
+      // Static hosting may mount the build under a base prefix (for example
+      // /deepdemos/); the emitted font files still live at the dist root.
       if (!path.includes("misans-webfont-4.3.1/")) continue;
-      if (!fontPath.test(path)) throw new Error(`Unexpected font URL: ${raw}`);
-      requiredFonts.add(path);
+      const font =
+        /(?:^|\/)(fonts\/misans-webfont-4\.3\.1\/[^/]+\/[^/]+)$/.exec(
+          path,
+        )?.[1];
+      if (!font || !fontPath.test(font))
+        throw new Error(`Unexpected font URL: ${raw}`);
+      requiredFonts.add(font);
     }
   }
   if (!requiredFonts.size)

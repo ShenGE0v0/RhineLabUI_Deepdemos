@@ -164,16 +164,17 @@
 
 | 改动级别 | 必跑命令 | 预期基线指标 |
 | --- | --- | --- |
-| 任意 TS/TSX/JS 改动 | `pnpm typecheck && pnpm lint && pnpm check:ui && pnpm test && pnpm test:unit` | `typecheck`/`lint`/`check:ui` 0 错误；Vitest 与 `test:unit`（**20/20**）全通过 |
+| 任意 TS/TSX/JS 改动 | `pnpm typecheck && pnpm lint && pnpm check:ui && pnpm test && pnpm test:unit` | `typecheck`/`lint`/`check:ui` 0 错误；Vitest 与 `test:unit`（**21/21**）全通过 |
 | 涉及档案数据 / URL / Store / 榜单 | `pnpm test:data` | **5/5 通过**（含空内容校验、URL 白名单、Store 隔离与榜单归一化） |
 | 涉及构建、字体裁剪或打包产线 | `pnpm build` | `dist/` 构建成功并裁剪未引用字体/未哈希 GLB，`check-build-size.mjs` 纳入 `test:unit` 通过 |
+| 涉及演示构建脚本 | `pnpm build:demo`（随后可用 `pnpm preview:demo` 本机预览） | 仅本机预览：数据、封面与目录写入被忽略的 `dist/`，不得提交或发布；`check-build-demo.mjs` 纳入 `test:unit` 通过 |
 | 涉及视觉、交互、动效或重排（需 Playwright） | 先执行 `pnpm build`，再分别启动 `pnpm preview -- --port 5190` 与 `pnpm dev -- --port 5191`，最后运行 `pnpm test:browser -- --require-browser` | 5 项浏览器脚本全过（无 Playwright 环境下本地 `pnpm test:browser` 自动跳过；CI 下强制失败） |
 
 ---
 
 ## 8. 剩余待办与已知边界
 
-本地抓取测试数据仅在 Git 忽略的 `.local-test-data/deepdemos/`，标注 `local-test-only` / `doNotCommit`。开发服可自动加载四十份测试副本，浏览器标题标明「本地测试数据」；完整目录用 `?data=/__local-test-data/catalogue.json`。同步脚本不写已跟踪档案，生产构建没有默认档案、TXT、封面或榜单；详见 [本地测试说明](../content/README.md#deepdemos-临时测试快照)。
+本地抓取测试数据仅在 Git 忽略的 `.local-test-data/deepdemos/`，标注 `local-test-only` / `doNotCommit`。开发服可自动加载四十份测试副本，浏览器标题标明「本地测试数据」；完整目录用 `?data=/__local-test-data/catalogue.json`。同步脚本不写已跟踪档案，生产构建没有默认档案、TXT、封面或榜单；显式 `pnpm build:demo` 仅用于本机演示预览，产物写入忽略的 `dist/` 且不得提交或发布；详见 [本地测试说明](../content/README.md#deepdemos-临时测试快照)。
 
 | 优先级 | 事项 | 当前状态与验收条件 |
 | --- | --- | --- |

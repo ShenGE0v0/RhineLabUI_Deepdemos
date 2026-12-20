@@ -32,6 +32,8 @@ await rhine.loadData("/api/demos.json");
 
 抓取数据、原四十份档案备份、TXT 和封面仅在 `.local-test-data/`，不得提交或发布。`pnpm sync:deepdemos` 只写本地目录；已有四十份参考数据时更新同一批槽位，没有参考时仅生成完整目录，不伪造默认数据。
 
+本机演示预览可使用 `pnpm build:demo` 与 `pnpm preview:demo`：前者只把本地快照嵌入被 Git 忽略的 `dist/`，后者以 `/deepdemos/` 基址提供本地预览；产物包含 `local-test-only` / `doNotCommit` 数据，不得提交或发布。
+
 完整测试目录入口为 `/?scene=archive&data=/__local-test-data/catalogue.json`。操作说明见 [本地测试数据](content/README.md)。测试脚本中的合成夹具使用 `example.test` 和虚构记录，不是业务数据，也不打入网页。
 
 ## 构建与验证
@@ -45,9 +47,13 @@ pnpm test:unit
 pnpm test:data
 pnpm build
 pnpm preview
+pnpm build:demo
+pnpm preview:demo
 ```
 
 生产构建与预览没有本地数据接口，默认显示空状态。构建会拒绝非空 `content/archives.json` 和公开目录中的业务数据残留。
+
+`pnpm build:demo` 仅用于本机演示预览：将 `.local-test-data/deepdemos/` 的 `archives.json`、封面与 `catalogue.json` 嵌入被 Git 忽略的 `dist/`，以 `/deepdemos/` 为基址并注入启动数据适配器；`pnpm preview:demo` 以同一基址提供本地预览，完整目录可通过 `?data=/deepdemos/data/catalogue.json` 访问。该产物包含标注 `local-test-only` / `doNotCommit` 的本地测试数据，**不得提交 Git 或发布**；再次执行 `pnpm build` 会以无数据生产构建清空并覆盖 `dist/`。
 
 开发约束见 [AGENTS](docs/AGENTS.md)，源码与验证路由见 [HANDOFF](docs/HANDOFF.md)，设计规范见 [DESIGN](docs/DESIGN.md)。
 

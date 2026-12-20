@@ -41,6 +41,8 @@
 
 `pnpm dev` 自动加载现有参考数据并标注浏览器标题；显式 `?data=` 或宿主数据优先。完整目录用 `/?scene=archive&data=/__local-test-data/catalogue.json`。其他作品仍使用远程封面，受联网与源站 CORS 限制。
 
+本机演示预览可执行 `pnpm build:demo`，再用 `pnpm preview:demo` 打开 `/deepdemos/`；脚本要求显式 `--allow-local-data`，会把 `archives.json`、封面与 `catalogue.json` 复制到 Git 忽略的 `dist/` 并注入启动适配器（完整目录入口为 `?data=/deepdemos/data/catalogue.json`）。该产物仍属本地测试快照，**不得提交 Git 或发布**；重新执行 `pnpm build` 会以无数据生产构建覆盖 `dist/`。
+
 `pnpm sync:deepdemos` 分页抓取公开作品和模型接口，只写本地目录。已有参考数据时按原 `source` 更新并保留槽位与本地封面；首次抓取没有参考时只生成完整目录。模型统计与分页异常立即中止。数据原文不写进工具代码或文档。
 
 校验脚本使用独立合成夹具，不依赖上述本地数据。新克隆缺少快照时，相关本地快照检查明确跳过，其余检查照常运行。

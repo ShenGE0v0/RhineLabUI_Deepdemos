@@ -12,6 +12,7 @@
     "predev": "node scripts/export-records.mjs",
     "dev": "vite --host 127.0.0.1",
     "preview": "vite preview --host 127.0.0.1",
+    "preview:demo": "vite preview --base=/deepdemos/ --host 127.0.0.1",
     "prebuild": "node scripts/export-records.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
@@ -26,7 +27,8 @@
     "check:viewport": "node --experimental-strip-types scripts/check-viewport.mjs",
     "export:archives": "node scripts/export-records.mjs",
     "sync:deepdemos": "node scripts/sync-deepdemos.mjs",
-    "build": "pnpm typecheck && vite build && node scripts/trim-build.mjs"
+    "build": "pnpm typecheck && vite build && node scripts/trim-build.mjs",
+    "build:demo": "pnpm typecheck && node scripts/export-records.mjs && vite build --base=/deepdemos/ && node scripts/trim-build.mjs && node scripts/build-demo-data.mjs --base=/deepdemos/ --allow-local-data"
   },
   "dependencies": {
     "@jetbrains/ring-ui-built": "7.0.131",

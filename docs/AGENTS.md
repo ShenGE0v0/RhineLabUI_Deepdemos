@@ -47,7 +47,7 @@
 ## 编码与验证红线
 
 ### 数据与安全
-- **无数据仓库约束**：`content/archives.json` 必须为空结构，禁止提交作品记录、提示词、作者、统计榜单、TXT 或作品封面。业务与测试资料只允许在 Git 忽略的 `.local-test-data/` 或外部接口；生产构建不得收录。本地测试可保留原槽位，但线上数据支持任意非空列与条数。修改数据接入后运行 `pnpm test:data`，详见 [数据说明](../content/README.md)。
+- **无数据仓库约束**：`content/archives.json` 必须为空结构，禁止提交作品记录、提示词、作者、统计榜单、TXT 或作品封面。业务与测试资料只允许在 Git 忽略的 `.local-test-data/` 或外部接口；生产构建不得收录。仅显式 `pnpm build:demo` 允许把本地快照嵌入 Git 忽略的 `dist/` 供本机演示预览，产物不得提交或发布。本地测试可保留原槽位，但线上数据支持任意非空列与条数。修改数据接入后运行 `pnpm test:data`，详见 [数据说明](../content/README.md)。
 - **防御性存储与解析**：读写 `localStorage` 必须使用项目现有的容错封装（禁止裸调 `getItem`/`setItem` 或裸 `JSON.parse` 崩溃）；存储配额超限或隐私模式写入失败时应降级为内存态并提示用户。
 - **着色器与贴图兼容**：
   - Windows Chrome ANGLE（D3D11）下，GLSL 中对变量做分数次幂 `pow(x, y)` 时必须先做 `x > 0.0001`（或 `max(x, 0.0001)`）防护，避免 NaN 黑块。
@@ -71,10 +71,11 @@
 | Vitest 组件单测 | `pnpm test` |
 | 校验无数据仓库空结构 | `pnpm export:archives` |
 | 校验无数据约束、数据结构与本地测试机制 | `pnpm check:content` |
-| 运行全部纯 Node 单元与逻辑检查（20 项） | `pnpm test:unit` |
+| 运行全部纯 Node 单元与逻辑检查（21 项） | `pnpm test:unit` |
 | 运行数据导出与数据层全量校验（5 项） | `pnpm test:data` |
 | 运行浏览器端回归套件（需 Playwright） | `pnpm test:browser`（本地缺依赖时跳过；CI 或 `-- --require-browser` 下失败） |
 | 生产构建与字体/资产裁剪 | `pnpm build` |
+| 本地演示构建（仅本机预览，产物不得发布） | `pnpm build:demo`，随后 `pnpm preview:demo`（默认读取 `.local-test-data/deepdemos/`，仅写入被忽略的 `dist/`） |
 | 校验卡匣 GLB 结构 | `node scripts/check-shell.mjs` |
 | 校验冷启动、入场四阶段与减少动态效果 | `node scripts/check-startup-motion.mjs`（校验静态首屏绘制、脚本失败恢复、节点复用、四阶段入场与零编译；默认访问 `5190`，可用 `REVIEW_URL` / `PLAYWRIGHT_MODULE` / `REVIEW_CHANNEL` 覆盖） |
 | 校验循环阵列与可见性 | `node scripts/check-loop.mjs`、`node scripts/check-archive-visibility.mjs` |

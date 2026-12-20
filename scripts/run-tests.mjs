@@ -28,8 +28,13 @@ const UNIT_CHECKS = [
   ["--experimental-strip-types", "scripts/check-motion.mjs"],
   ["--experimental-strip-types", "scripts/check-motion-preferences.mjs"],
   ["--experimental-strip-types", "scripts/check-pr15-port.mjs"],
-  ["--experimental-strip-types", "--test", "scripts/check-detail-selection.mjs"],
+  [
+    "--experimental-strip-types",
+    "--test",
+    "scripts/check-detail-selection.mjs",
+  ],
   ["--test", "scripts/check-build-size.mjs"],
+  ["--test", "scripts/check-build-demo.mjs"],
 ];
 
 const DATA_CHECKS = [
@@ -126,7 +131,9 @@ if (suite === "unit") {
       console.error(message);
       process.exit(1);
     }
-    console.warn(`${message}（本地模式已跳过；CI 或传入 --require-browser 将直接失败）`);
+    console.warn(
+      `${message}（本地模式已跳过；CI 或传入 --require-browser 将直接失败）`,
+    );
     process.exit(0);
   }
   runList(BROWSER_CHECKS, "browser");
